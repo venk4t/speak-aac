@@ -2,6 +2,8 @@
 
 **Offline, eye-gaze communication on an iPhone for people with ALS and severe motor disabilities.**
 
+> **distil labs Track Submission:** The core **Listen** and **Speak** communication flow runs **100% offline on iPhone** with zero cloud APIs. An optional **Online Mode** toggle in **Settings** enables additional cloud features when internet is available.
+
 ---
 
 ## 1. The Problem: Losing Speech Should Not Cost \$15,000
@@ -64,48 +66,57 @@ We treated the \$200 distil labs credit grant like a real production engineering
 
 ---
 
-## 4. The Product: Native iPhone App Built for Eye Gaze
+## 4. Core Submission: 100%-Offline Eye-Gaze Communication (`Listen` & `Speak`)
 
-Speak is a native SwiftUI iOS app built for clarity, dignity, and low eye fatigue. We removed cramped bottom tab bars and built a footerless, high-contrast interface with large tactile cards.
+Our submission for the **distil labs** track is the core **Listen** and **Speak** communication flow. It is a native SwiftUI iOS app built for clarity, dignity, and low eye fatigue. The entire core experience runs **100% offline on an iPhone** — even in Airplane Mode — with zero external API calls.
 
-### Eye-Gaze Ergonomics (`ARKit` TrueDepth)
-- **Hands-free 4-corner auto-calibration:** Captures angular eye rays in portrait orientation without manual buttons.
-- **Velocity-adaptive smoothing:** Keeps the cursor steady on cards while staying responsive during deliberate eye jumps.
+### Eye-Gaze Ergonomics (`ARKit` TrueDepth — 100% On-Device)
+- **Footerless, high-contrast interface:** Removes cramped bottom tab bars and replaces them with large tactile gaze cards.
+- **Hands-free 4-corner auto-calibration:** Captures portrait angular eye rays without manual buttons.
+- **Velocity-adaptive smoothing:** Keeps the gaze cursor steady on cards while staying responsive during deliberate eye jumps.
 - **Hard Gaze Parking:** Locks the cursor for `1.25 s` after every selection and requires a `0.34 s` deliberate dwell on a new card before waking. This stops accidental double-triggers while the user reads or rests.
 
-### Core Flows
-1. **Listen:** Captures partner speech live and auto-stops at the end of a sentence. Speak immediately generates 8 tailored replies on-device via `LFM2.5-1.2B` and voices the chosen reply aloud.
-2. **Speak:** Offers four large daily care categories (**Pain**, **Bathroom**, **Medicine**, **Family**) plus **Type**. **Type** opens a Keys-only eye-gaze keyboard with native iOS `UITextChecker` autocorrect and next-word predictions.
-3. **Explore:** Gives the patient independent access to information and entertainment:
-   - **Gemini (`gemini-3.8-flash`):** Editorial reading layout, hands-free **Scroll Up / Scroll Down** gaze buttons, on-demand **Read Aloud**, and 3 one-gaze follow-up questions.
-   - **YouTube:** Four large gaze video cards plus an in-app player with hands-free **Play / Pause**, **Next**, and **Results** controls.
-4. **Caregiver Portal (`🔒`):** Keeps the patient view at zero login friction. Caregivers unlock trends with **Vonage Verify v2 SMS 2FA**. Inside, **ClickHouse** presents human-readable care insights: Urgent Help Alerts, Pain Check-ins, Medicine Requests, Conversation & Care Themes, Frequently Typed Phrases, and Recent Care Activity.
+### Offline Core Flows
+1. **Listen (100% Offline):** Captures partner speech on-device with Apple `SFSpeechRecognizer` (`requiresOnDeviceRecognition = true`, `1.35 s` silence auto-stop). Speak immediately generates 8 tailored replies locally using our distilled **`LFM2.5-1.2B-Instruct`** (`llama.xcframework`) and speaks the selected reply aloud via Apple `AVSpeechSynthesizer`.
+2. **Speak (100% Offline):** Offers four large daily care categories (**Pain**, **Bathroom**, **Medicine**, **Family**) powered by on-device **`LFM2.5-1.2B-Instruct`**, plus **Type**. **Type** opens a Keys-only eye-gaze keyboard with native iOS `UITextChecker` autocorrect and next-word predictions.
 
 ---
 
-## 5. Online & 100%-Offline Resilience
+## 5. Optional Online Mode (Toggle in Settings)
 
-A communication aid must keep working when hospital Wi-Fi drops or the phone enters Airplane Mode. Speak runs its full **Listen → Reply → Speak** loop with automatic, zero-intervention offline fallback:
+Speak works fully offline by default. When internet is available, users or caregivers can enable **Online Mode** in **Settings** to unlock optional cloud enhancements:
 
-| Capability | Online (Primary Path) | Offline / Airplane Mode (Automatic Fallback) |
+- **Gradium Voice Upgrade:** Replaces on-device speech with **Gradium** real-time WebSocket STT (Semantic VAD sentence auto-stop over `/ws/stt`) and **Gradium** natural male TTS (`Garrett`, `/api/voice/tts`). If the connection drops, Speak falls back automatically to on-device `SFSpeechRecognizer` and `AVSpeechSynthesizer`.
+- **Explore (`Gemini` + `YouTube`):** Gives the patient independent access to the web with **Google DeepMind `gemini-3.8-flash`** (large editorial reading card, hands-free **Scroll Up / Scroll Down** gaze buttons, on-demand **Read Aloud**, and 3 one-gaze follow-ups) and an in-app **YouTube** player (4 gaze video cards plus hands-free **Play / Pause** and **Next** controls).
+- **Caregiver Portal (`🔒`):** Keeps the patient view at zero login friction while locking caregiver analytics behind **Vonage Verify v2 SMS 2FA**. Inside, **ClickHouse Cloud** displays human-readable care insights: Urgent Help Alerts, Pain Check-ins, Medicine Requests, Conversation & Care Themes, Frequently Typed Phrases, and Recent Care Activity.
+
+### Core Offline Mode vs. Optional Online Mode
+
+| Capability | Core Offline Mode *(Default — distil labs Track)* | Optional Online Mode *(Enabled in Settings)* |
 | :--- | :--- | :--- |
-| **Partner Speech (STT)** | **Gradium** real-time WebSocket STT (`/ws/stt`) with Semantic VAD auto-stop | **Apple `SFSpeechRecognizer`** (`requiresOnDeviceRecognition = true`) with `1.35 s` silence auto-stop |
-| **8-Phrase Replies & Topics** | **On-device `LFM2.5-1.2B`** (`llama.xcframework`) | **On-device `LFM2.5-1.2B`** (`llama.xcframework`) — always 100% offline |
-| **Voice Output (TTS)** | **Gradium** natural male voice (`Garrett`, `/api/voice/tts`) | **Apple `AVSpeechSynthesizer`** on-device speech synthesis |
-| **Keyboard & Autocorrect** | Native iOS `UITextChecker` | Native iOS `UITextChecker` — always 100% offline |
-| **Explore & Caregiver Portal** | **Google DeepMind `gemini-3.8-flash`**, YouTube, **Vonage Verify v2**, **ClickHouse Cloud** | Gracefully disabled until connection returns; core speech stays active |
+| **8-Phrase Replies & Topics** | **On-device `LFM2.5-1.2B`** (`llama.xcframework`) | **On-device `LFM2.5-1.2B`** *(always local)* |
+| **Partner Speech (STT)** | **Apple `SFSpeechRecognizer`** *(100% on-device, `1.35 s` silence stop)* | **Gradium** live WebSocket STT *(Semantic VAD, auto-falls back offline)* |
+| **Voice Output (TTS)** | **Apple `AVSpeechSynthesizer`** *(100% on-device)* | **Gradium** natural voice (`Garrett`, *auto-falls back offline*) |
+| **Eye-Gaze Keyboard** | Native iOS `UITextChecker` *(100% on-device)* | Native iOS `UITextChecker` *(always local)* |
+| **Explore (`Gemini` & `YouTube`)** | Hidden while offline | **Google DeepMind `gemini-3.8-flash`** + in-app YouTube |
+| **Caregiver Portal (`🔒`)** | Hidden while offline | **Vonage Verify v2** SMS 2FA + **ClickHouse Cloud** care insights |
 
 ---
 
-## 6. Partner Technologies & Model Documentation
+## 6. Technologies Used
 
-| Partner | Technology / Model | Role in Live Path |
+### Core Track Partner
+| Partner | Technology / Model | Role in Core Offline Submission |
 | :--- | :--- | :--- |
-| **distil labs** | Synthetic data (`synthgen`), teacher eval (`zai.glm-5.3-low-thinking`), SLM distillation | Distilled `LFM2.5-1.2B-Instruct` (39.8% → 91.6%) and `LFM2.5-350M` (7.3% → 84.4%) for 100%-offline on-device AAC replies. |
-| **Gradium** | Real-time Streaming STT (Semantic VAD) & TTS (`Garrett`, `POBHtemksfWQbng0`) | Streams partner speech word-by-word over `/ws/stt`, auto-stops at sentence end, and voices replies over `/api/voice/tts` (with automatic offline Apple `SFSpeechRecognizer` and `AVSpeechSynthesizer` fallbacks). |
-| **Google DeepMind** | **`gemini-3.8-flash`** (`google-genai`) | Live core path powering **Explore → Gemini** (`/api/explore/gemini`) with structured headlines, plain reading prose, key takeaways, and 3 one-gaze follow-up questions. |
-| **Vonage** | **Verify API v2** (`/api/caregiver/auth/start`, `/verify`) | 4-step SMS 2FA protecting caregiver care insights on shared wheelchair-mounted devices. |
-| **ClickHouse** | **ClickHouse Cloud** (`speak_aac_events`, HTTPS `JSONEachRow`) | Real-time caregiver insights summarizing urgent help alerts, pain check-ins, medicine requests, and conversation themes. |
+| **distil labs** | Synthetic data (`synthgen`), teacher eval (`zai.glm-5.3-low-thinking`), SLM distillation | Distilled `LFM2.5-1.2B-Instruct` (39.8% → 91.6%) and `LFM2.5-350M` (7.3% → 84.4%) for 100%-offline on-device AAC communication. |
+
+### Optional Online Mode & Security Integrations
+| Technology | Model / Service | Role When Online Mode Is Enabled |
+| :--- | :--- | :--- |
+| **Gradium** | Real-time Streaming STT (Semantic VAD) & TTS (`Garrett`, `POBHtemksfWQbng0`) | Optional live streaming transcription (`/ws/stt`) and natural voice synthesis (`/api/voice/tts`) with automatic offline fallback. |
+| **Google DeepMind** | **`gemini-3.8-flash`** (`google-genai`) | Optional **Explore → Gemini** Q&A (`/api/explore/gemini`) with structured reading summaries and 3 one-gaze follow-ups. |
+| **Vonage** | **Verify API v2** (`/api/caregiver/auth/start`, `/verify`) | Optional 4-step SMS 2FA protecting caregiver care insights on shared wheelchair-mounted devices. |
+| **ClickHouse** | **ClickHouse Cloud** (`speak_aac_events`, HTTPS `JSONEachRow`) | Optional real-time caregiver insights summarizing urgent help alerts, pain check-ins, medicine requests, and care themes. |
 | **Aikido Security** | Automated SAST, SCA, Secret & Mobile Audit | Verified codebase security hygiene: zero exposed API keys, strict iOS ATS, zero SQL interpolation, zero DOM XSS. |
 
 ---
@@ -118,7 +129,7 @@ We strictly respect dataset and model licenses:
 - **No Redistribution of Raw Corpus:** This repository contains **zero raw TDC dialogue files**. We used TDC exclusively as an external reference for realistic partner utterances in our held-out evaluation set (`test.jsonl`) and 12 curated seed style examples.
 - **100% Synthetic Training Corpus:** All 2,245 training examples used to distill our student models were generated synthetically on **distil labs (`synthgen`)**.
 - **Student Model Weights & Binaries:** Base architectures (`LFM2.5-1.2B-Instruct` and `LFM2.5-350M`) are governed by the **Liquid AI LFM Open License v1.0**. Large local binaries (`*.gguf`, `Frameworks/build-apple/llama.xcframework`) and runtime personal logs (`backend/data/`) are excluded from Git via `.gitignore`.
-- **Zero Exposed Secrets:** All API keys live strictly in backend environment variables (`.env` is gitignored and never bundled into the iOS app).
+- **Zero Exposed Secrets:** All optional online API keys live strictly in backend environment variables (`.env` is gitignored and never bundled into the iOS app).
 
 ---
 
@@ -126,26 +137,33 @@ We strictly respect dataset and model licenses:
 
 ```text
 speak-app/
-├── backend/                     # FastAPI server (Gradium, Gemini, Vonage, ClickHouse, YouTube)
-│   ├── app/
-│   │   ├── main.py              # REST + /ws/stt live streaming endpoints
-│   │   └── services/            # gradium_voice, gemini_vision, vonage_auth, clickhouse_analytics, local_slm, phrase_learner, youtube_search
-│   ├── scripts/start_llama.sh   # Optional local llama-server runner for desktop testing
-│   └── tests/test_api.py        # Pytest suite (7/7 passing)
-└── ios/
-    ├── SpeakAAC.xcodeproj       # Native SwiftUI Xcode project (iOS 17+)
-    └── SpeakAAC/
-        ├── Services/            # GazeTracker, AudioManager (Gradium + SFSpeechRecognizer), OnDeviceLLMService, APIClient
-        ├── ViewModels/          # AppViewModel
-        ├── Views/               # RootView, HomeView, ListenView, TopicsView, ExploreView, GazeKeyboardView, CaregiverSheetView
-        └── Theme/               # SpeakTheme (Warm Daylight & Quiet Charcoal)
+├── ios/                         # Core 100%-offline SwiftUI app (distil labs track)
+│   ├── SpeakAAC.xcodeproj       # Native iOS 17+ Xcode project
+│   └── SpeakAAC/
+│       ├── Services/            # GazeTracker, OnDeviceLLMService (LFM2.5), AudioManager, APIClient
+│       ├── ViewModels/          # AppViewModel
+│       ├── Views/               # RootView, HomeView, ListenView, TopicsView, GazeKeyboardView, ExploreView, CaregiverSheetView
+│       └── Theme/               # SpeakTheme (Warm Daylight & Quiet Charcoal)
+└── backend/                     # Optional FastAPI server for Online Mode (Gradium, Gemini, Vonage, ClickHouse, YouTube)
+    ├── app/
+    │   ├── main.py              # REST + /ws/stt live streaming endpoints
+    │   └── services/            # gradium_voice, gemini_vision, vonage_auth, clickhouse_analytics, local_slm, phrase_learner, youtube_search
+    ├── scripts/start_llama.sh   # Optional local llama-server runner for desktop testing
+    └── tests/test_api.py        # Pytest suite (7/7 passing)
 ```
 
 ---
 
 ## 9. Quick Start
 
-### Backend (FastAPI + Gradium + Gemini + Vonage + ClickHouse)
+### Core iOS App (100% Offline — No Backend Required)
+1. Place `speak-aac-1.2b-iter2-Q4_K_M.gguf` in `ios/SpeakAAC/Models/` and `llama.xcframework` in `Frameworks/build-apple/`.
+2. Open `ios/SpeakAAC.xcodeproj` in Xcode.
+3. Select the **SpeakAAC** target, open **Signing & Capabilities**, and choose your Apple ID under **Team**.
+4. Connect an iPhone with a TrueDepth camera and press **⌘R**.
+5. Grant **Camera** (ARKit eye gaze), **Microphone**, and **Speech Recognition** permissions on first launch.
+
+### Optional Backend (Only Needed When Enabling Online Mode in Settings)
 ```bash
 cd backend
 cp .env.example .env
@@ -155,10 +173,3 @@ uv sync --python 3.12
 uv run pytest -v
 uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-
-### iOS App (Native SwiftUI + ARKit Gaze + On-Device `LFM2.5`)
-1. Place `speak-aac-1.2b-iter2-Q4_K_M.gguf` in `ios/SpeakAAC/Models/` and `llama.xcframework` in `Frameworks/build-apple/`.
-2. Open `ios/SpeakAAC.xcodeproj` in Xcode.
-3. Select the **SpeakAAC** target, open **Signing & Capabilities**, and choose your Apple ID under **Team**.
-4. Connect an iPhone with a TrueDepth camera and press **⌘R**.
-5. Grant **Camera** (ARKit eye gaze), **Microphone**, and **Speech Recognition** (offline fallback) permissions on first launch.
