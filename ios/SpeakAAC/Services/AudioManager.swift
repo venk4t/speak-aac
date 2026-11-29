@@ -1,9 +1,11 @@
 import AVFoundation
 import Combine
 import Foundation
+import Speech
 
-/// Handles native iPhone real-time 24kHz PCM microphone streaming (over WebSocket to Gradium STT)
-/// and low-latency speech playback (Gradium WAV via AVAudioPlayer with offline AVSpeechSynthesizer fallback).
+/// Handles native iPhone real-time 24kHz PCM microphone streaming over WebSocket to Gradium STT
+/// (with Semantic VAD auto-stop), automatic 100%-offline fallback to Apple's on-device
+/// `SFSpeechRecognizer` when offline, and speech playback (Gradium WAV + offline `AVSpeechSynthesizer`).
 @MainActor
 final class AudioManager: NSObject, ObservableObject {
     @Published var isRecording: Bool = false
@@ -15,6 +17,15 @@ final class AudioManager: NSObject, ObservableObject {
     private var audioPlayer: AVAudioPlayer?
     private let synthesizer = AVSpeechSynthesizer()
     private let wsSession = URLSession(configuration: .default)
+
+    // Offline Apple Speech Recognition fallback state
+    private var speechRecognizer: SFSpeechRecognizer?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var offlineSilenceTask: Task<Void, Never>?
+    private var offlineLatestText: String = ""
+    private var isUsingOfflineSTT: Bool = false
+    private var activeOnFinished: (@MainActor (String) -> Void)?
 
     override init() {
         super.init()
@@ -39,8 +50,17 @@ final class AudioManager: NSObject, ObservableObject {
         }
     }
 
+    private func requestSpeechPermission() async -> Bool {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status == .authorized)
+            }
+        }
+    }
+
     /// Starts real-time 24kHz mono Int16 PCM microphone streaming over WebSocket (`/ws/stt`).
-    /// Words stream back live into `onTranscript` while the partner is speaking.
+    /// If Gradium WebSocket cannot connect (e.g., Airplane Mode / no internet), automatically
+    /// switches seamlessly to Apple's on-device `SFSpeechRecognizer`.
     func startLiveStreaming(
         backendURL: String,
         onTranscript: @escaping @MainActor (String) -> Void,
@@ -49,11 +69,20 @@ final class AudioManager: NSObject, ObservableObject {
     ) -> Bool {
         configureAudioSession()
         stopSpeaking()
-        teardownStream()
+        teardownAllSTT()
+
+        self.activeOnFinished = onFinished
 
         guard let wsURL = makeWebSocketURL(base: backendURL, path: "/ws/stt") else {
-            onError("Invalid server URL")
-            return false
+            // Invalid URL -> go straight to offline on-device speech recognition
+            Task { [weak self] in
+                await self?.startOfflineAppleSTT(
+                    onTranscript: onTranscript,
+                    onFinished: onFinished,
+                    onError: onError
+                )
+            }
+            return true
         }
 
         let task = wsSession.webSocketTask(with: wsURL)
@@ -63,9 +92,12 @@ final class AudioManager: NSObject, ObservableObject {
         // Listen for live word-by-word transcripts from Gradium STT
         wsReceiveTask = Task { [weak self] in
             var latestText = ""
+            var receivedAnyGradiumMessage = false
+
             while !Task.isCancelled {
                 do {
                     let message = try await task.receive()
+                    receivedAnyGradiumMessage = true
                     if case .string(let raw) = message,
                        let data = raw.data(using: .utf8),
                        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -80,17 +112,37 @@ final class AudioManager: NSObject, ObservableObject {
                                 onFinished(text)
                             }
                             break
-                        } else if msgType == "error", let detail = json["detail"] as? String {
-                            await MainActor.run {
-                                self?.stopCaptureOnly()
-                                onError(detail)
+                        } else if msgType == "error" {
+                            // Server/Gradium error before any words -> fall back to offline STT
+                            if latestText.isEmpty {
+                                await self?.fallbackToOfflineSTT(
+                                    onTranscript: onTranscript,
+                                    onFinished: onFinished,
+                                    onError: onError
+                                )
+                            } else {
+                                await MainActor.run {
+                                    self?.stopCaptureOnly()
+                                    onFinished(latestText)
+                                }
                             }
                             break
                         }
                     }
                 } catch {
-                    if !latestText.isEmpty {
-                        await MainActor.run { onFinished(latestText) }
+                    if Task.isCancelled { break }
+                    if !receivedAnyGradiumMessage && latestText.isEmpty {
+                        // Offline / Airplane Mode / Tunnel unreachable -> seamlessly fall back to Apple on-device STT!
+                        await self?.fallbackToOfflineSTT(
+                            onTranscript: onTranscript,
+                            onFinished: onFinished,
+                            onError: onError
+                        )
+                    } else if !latestText.isEmpty {
+                        await MainActor.run {
+                            self?.stopCaptureOnly()
+                            onFinished(latestText)
+                        }
                     }
                     break
                 }
@@ -113,7 +165,7 @@ final class AudioManager: NSObject, ObservableObject {
               ),
               let converter = AVAudioConverter(from: hwFormat, to: targetFormat)
         else {
-            teardownStream()
+            teardownAllSTT()
             onError("Could not initialize microphone audio converter")
             return false
         }
@@ -150,12 +202,141 @@ final class AudioManager: NSObject, ObservableObject {
             try engine.start()
             self.audioEngine = engine
             self.isRecording = true
+            self.isUsingOfflineSTT = false
             return true
         } catch {
-            teardownStream()
+            teardownAllSTT()
             onError("Could not start microphone")
             return false
         }
+    }
+
+    // MARK: - Automatic Offline Fallback: Apple On-Device SFSpeechRecognizer
+
+    private func fallbackToOfflineSTT(
+        onTranscript: @escaping @MainActor (String) -> Void,
+        onFinished: @escaping @MainActor (String) -> Void,
+        onError: @escaping @MainActor (String) -> Void
+    ) async {
+        stopCaptureOnly()
+        webSocketTask?.cancel(with: .normalClosure, reason: nil)
+        webSocketTask = nil
+        await startOfflineAppleSTT(
+            onTranscript: onTranscript,
+            onFinished: onFinished,
+            onError: onError
+        )
+    }
+
+    private func startOfflineAppleSTT(
+        onTranscript: @escaping @MainActor (String) -> Void,
+        onFinished: @escaping @MainActor (String) -> Void,
+        onError: @escaping @MainActor (String) -> Void
+    ) async {
+        let granted = await requestSpeechPermission()
+        guard granted else {
+            onError("Offline speech recognition permission denied in Settings.")
+            return
+        }
+
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
+              recognizer.isAvailable
+        else {
+            onError("Offline speech recognizer unavailable on this device.")
+            return
+        }
+
+        configureAudioSession()
+        self.speechRecognizer = recognizer
+        self.offlineLatestText = ""
+        self.isUsingOfflineSTT = true
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+        self.recognitionRequest = request
+
+        let engine = AVAudioEngine()
+        let inputNode = engine.inputNode
+        let hwFormat = inputNode.outputFormat(forBus: 0)
+        guard hwFormat.sampleRate > 0 else {
+            onError("Microphone unavailable for offline speech.")
+            return
+        }
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { buffer, _ in
+            request.append(buffer)
+        }
+
+        do {
+            engine.prepare()
+            try engine.start()
+            self.audioEngine = engine
+            self.isRecording = true
+        } catch {
+            self.isUsingOfflineSTT = false
+            onError("Could not start offline microphone.")
+            return
+        }
+
+        self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self else { return }
+            if let result {
+                let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isFinal = result.isFinal
+                Task { @MainActor in
+                    if !text.isEmpty {
+                        self.offlineLatestText = text
+                        onTranscript(text)
+                        self.resetOfflineSilenceTimer(onFinished: onFinished)
+                    }
+                    if isFinal {
+                        self.finishOfflineSTT(onFinished: onFinished)
+                    }
+                }
+            } else if error != nil {
+                Task { @MainActor in
+                    if !self.offlineLatestText.isEmpty {
+                        self.finishOfflineSTT(onFinished: onFinished)
+                    } else {
+                        self.teardownOfflineSTT()
+                    }
+                }
+            }
+        }
+    }
+
+    private func resetOfflineSilenceTimer(onFinished: @escaping @MainActor (String) -> Void) {
+        offlineSilenceTask?.cancel()
+        offlineSilenceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_350_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.finishOfflineSTT(onFinished: onFinished)
+            }
+        }
+    }
+
+    private func finishOfflineSTT(onFinished: @escaping @MainActor (String) -> Void) {
+        guard isUsingOfflineSTT else { return }
+        let finalText = offlineLatestText.trimmingCharacters(in: .whitespacesAndNewlines)
+        teardownOfflineSTT()
+        if !finalText.isEmpty {
+            onFinished(finalText)
+        }
+    }
+
+    private func teardownOfflineSTT() {
+        offlineSilenceTask?.cancel()
+        offlineSilenceTask = nil
+        stopCaptureOnly()
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        isUsingOfflineSTT = false
     }
 
     /// Stops capturing mic audio cleanly without canceling pending final callbacks.
@@ -166,8 +347,17 @@ final class AudioManager: NSObject, ObservableObject {
         isRecording = false
     }
 
-    /// Stops capturing mic audio manually and signals Gradium to flush the final word.
+    /// Stops capturing mic audio manually (works for both Gradium live stream and offline Apple STT).
     func stopLiveStreaming() {
+        if isUsingOfflineSTT {
+            if let cb = activeOnFinished {
+                finishOfflineSTT(onFinished: cb)
+            } else {
+                teardownOfflineSTT()
+            }
+            return
+        }
+
         stopCaptureOnly()
 
         if let task = webSocketTask {
@@ -179,15 +369,12 @@ final class AudioManager: NSObject, ObservableObject {
         }
     }
 
-    private func teardownStream() {
-        audioEngine?.inputNode.removeTap(onBus: 0)
-        audioEngine?.stop()
-        audioEngine = nil
+    private func teardownAllSTT() {
+        teardownOfflineSTT()
         wsReceiveTask?.cancel()
         wsReceiveTask = nil
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
         webSocketTask = nil
-        isRecording = false
     }
 
     private func makeWebSocketURL(base: String, path: String) -> URL? {

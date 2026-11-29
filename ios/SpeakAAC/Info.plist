@@ -33,6 +33,8 @@
 	<string>Speak connects to your local Speak AAC server on Wi-Fi for private on-device phrase suggestions.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Speak listens to your conversation partner so you can reply with one gaze.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Speak uses on-device speech recognition as an offline fallback when internet is unavailable.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

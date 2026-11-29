@@ -79,7 +79,7 @@ Speak is a native SwiftUI iOS application designed for clarity, dignity, and low
 | Partner | Technology / Model | Role in Live Path |
 | :--- | :--- | :--- |
 | **distil labs** | Synthetic data (`synthgen`), teacher eval (`zai.glm-5.3-low-thinking`), SLM distillation | Distilled `LFM2.5-1.2B-Instruct` (39.8% → 91.6%) and `LFM2.5-350M` (7.3% → 84.4%) for 100%-offline on-device AAC replies. |
-| **Gradium** | Real-time Streaming STT (Semantic VAD) & TTS (`Garrett`, `POBHtemksfWQbng0`) | Streams partner speech word-by-word over `/ws/stt`, auto-stops at natural sentence end, and voices selected phrases naturally over `/api/voice/tts` (with Apple `AVSpeechSynthesizer` offline fallback). |
+| **Gradium** | Real-time Streaming STT (Semantic VAD) & TTS (`Garrett`, `POBHtemksfWQbng0`) | Streams partner speech word-by-word over `/ws/stt`, auto-stops at natural sentence end, and voices selected phrases naturally over `/api/voice/tts` (with automatic offline Apple `SFSpeechRecognizer` STT and `AVSpeechSynthesizer` TTS fallbacks). |
 | **Google DeepMind** | **`gemini-3.8-flash`** (`google-genai`) | Live core path powering **Explore → Gemini** (`/api/explore/gemini`) with structured headlines, plain reading prose, takeaways, and 3 one-gaze follow-up questions. |
 | **Vonage** | **Verify API v2** (`/api/caregiver/auth/start`, `/verify`) | 4-step SMS 2FA protecting caregiver care trends and medical settings on shared wheelchair-mounted devices. |
 | **ClickHouse** | **ClickHouse Cloud** (`speak_aac_events`, HTTPS `JSONEachRow`) | Real-time caregiver analytics summarizing urgent alerts, pain check-ins, medicine requests, and conversation themes. |
