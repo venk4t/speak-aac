@@ -1,0 +1,58 @@
+base:
+  llm_num_parallel_requests: 32
+  student_model_name: LFM2.5-1.2B-Instruct
+  task: question-answering
+  teacher_model_name: zai.glm-5.3-low-thinking
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+synthgen:
+  output_is_json: true
+  train_generation_target: 1500
+  validation_instructions: >-
+    Verify the example strictly: (1) The user message MUST start on line 1 with either
+    "Mode: respond" (followed by optional "Context: ..." and "Partner: ...") or
+    "Mode: initiate" (followed by "Topic: ..." and optional "Context: ...").
+    Reject if Context appears before Mode.
+    (2) The assistant output must be a raw valid JSON object {"phrases": [...]} with
+    exactly 8 non-empty, unique strings and no markdown fences.
+    (3) For "Mode: respond", every phrase must be a natural first-person spoken reply
+    directly answering the partner's message across diverse intents (yes, no,
+    specific choice, maybe/later, follow-up, alternative).
+    (4) For "Mode: initiate", every phrase must be a natural first-person conversation
+    starter for the given topic (never a passive reply).
+    (5) Reject if any phrase is duplicated/near-duplicated, sounds like an AI assistant,
+    exceeds 14 words, or violates the mode or topic.
+  mutators:
+    - name: scenario
+      values:
+        - "in Mode: respond where the partner asks a yes-or-no question about daily needs, comfort, or activities"
+        - "in Mode: respond where the partner offers two or more specific choices such as foods, drinks, activities, or times"
+        - "in Mode: respond where the partner asks an open-ended question about plans, preferences, feelings, or opinions"
+        - "in Mode: respond where the partner checks in on physical comfort, pain, positioning, temperature, or care needs"
+        - "in Mode: respond where the partner shares news, a story, humor, or an emotional update expecting a warm reply"
+        - "in Mode: respond where the partner asks a logistics, scheduling, visitor, or household question"
+        - "in Mode: respond with a short 2-turn Context line (Partner and Me) followed by a follow-up Partner message"
+        - "in Mode: respond where the partner gives a casual greeting, short remark, or check-in"
+        - "in Mode: initiate with exact line 'Topic: Food & Drink' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Bathroom' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Love & Family' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Emergency' (with no Context half the time, or a brief Context, urgent medical/safety starters)"
+        - "in Mode: initiate with exact line 'Topic: Outside' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Comfort & Pain' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Medicine & Care' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Feelings' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Entertainment' (with no Context half the time, or a brief Context)"
+        - "in Mode: initiate with exact line 'Topic: Small Talk' (with no Context half the time, or a brief Context)"
+      target_distribution: [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    - name: setting
+      values:
+        - "set in a warm everyday home conversation with a spouse, family member, or close friend"
+        - "set in a practical caregiving or daily routine interaction with a caregiver, nurse, or helper"
+        - "set in a casual social outing, visitor chat, phone call, or weekend activity"
+        - "set during a tired, quiet, or time-sensitive moment where brief 2-to-6-word phrases matter most"
+      target_distribution: [3, 3, 2, 2]
+tuning:
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0002
+  num_train_epochs: 3
+  per_device_train_batch_size: 4

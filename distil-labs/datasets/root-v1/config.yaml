@@ -1,0 +1,28 @@
+base:
+  task: question-answering
+  student_model_name: LFM2.5-1.2B-Instruct
+  teacher_model_name: zai.glm-5.3-low-thinking
+  llm_num_parallel_requests: 32
+tuning:
+  num_train_epochs: 3
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 2e-4
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+trace_processing:
+  relabel: true
+  relevance_filtering: false
+  num_test_relabelled: 120
+  observation_format: openai_messages
+synthgen:
+  output_is_json: true
+  train_generation_target: 1500
+  validation_instructions: >-
+    Verify the example strictly: (1) The output must be a valid JSON object {"phrases": [...]}
+    with exactly 8 non-empty, unique strings and no markdown fences. (2) For "Mode: respond",
+    every phrase must be a natural, direct first-person response to the partner's message covering
+    diverse intents (yes, no, specific choice, maybe/later, follow-up). (3) For "Mode: initiate",
+    every phrase must be a natural first-person conversation starter for the given topic, not a
+    passive reply. (4) Reject if any phrase is duplicated/near-duplicated, sounds like an AI
+    assistant, exceeds 14 words, or does not fit the mode or topic.

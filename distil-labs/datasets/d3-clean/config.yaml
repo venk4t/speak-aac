@@ -1,0 +1,83 @@
+base:
+  llm_num_parallel_requests: 32
+  student_model_name: LFM2.5-1.2B-Instruct
+  task: question-answering
+  teacher_model_name: zai.glm-5.3-low-thinking
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+synthgen:
+  mutators:
+  - name: scenario
+    target_distribution:
+    - 0.14285714285714285
+    - 0.14285714285714285
+    - 0.10714285714285714
+    - 0.10714285714285714
+    - 0.10714285714285714
+    - 0.10714285714285714
+    - 0.10714285714285714
+    - 0.07142857142857142
+    - 0.07142857142857142
+    - 0.03571428571428571
+    values:
+    - 'in Mode: respond with a 2-turn Context line (Partner and Me) followed by a
+      Partner statement or reaction (not a question) requiring tight continuity with
+      the prior exchange'
+    - 'in Mode: respond with a 2-turn Context line (Partner and Me) followed by a
+      Partner follow-up question, skepticism, or surprise about what Me just said'
+    - 'in Mode: respond with a 2-turn Context line (Partner and Me) involving playful
+      banter, mild disagreement, teasing, or humor where Me replies naturally'
+    - 'in Mode: respond with a 2-turn Context line (Partner and Me) about practical
+      everyday topics (borrowing money, restaurants, errands, favors, plans, phone
+      calls)'
+    - 'in Mode: respond (1-turn, no Context) where the partner asks a personal or
+      factual question (birthday, hometown, phone number, social media, favorite things,
+      family)'
+    - 'in Mode: respond (1-turn, no Context) where the partner asks a communication
+      or clarification request (e.g. ''Can you repeat that?'', ''What did you mean?'',
+      ''Did you hear me?'', ''Slow down a bit'')'
+    - 'in Mode: respond (1-turn, no Context) where the partner makes a casual statement,
+      joke, complaint, or observation (not a yes/no offer) expecting a natural conversational
+      reply'
+    - 'in Mode: respond (1-turn, no Context) where the partner has a minor typo, informal
+      slang, or slightly ambiguous everyday phrasing and Me responds directly to their
+      real intent'
+    - 'in Mode: initiate with exact line ''Topic: Love & Family'' (with no Context
+      half the time, or a warm Context like talking with spouse, kids, or close friends)'
+    - 'in Mode: initiate with exact line ''Topic: Feelings'' (with no Context half
+      the time, or a realistic emotional Context)'
+  - name: setting
+    target_distribution:
+    - 0.5
+    - 0.5
+    values:
+    - "set in an authentic everyday conversation between friends, family members,\
+      \ or partners\u2014focus on normal adult social life, NOT generic medical caregiving\
+      \ templates"
+    - set in a natural casual chat with lively, specific, context-anchored replies
+      (no generic 'Yes, please' or 'Maybe later' filler when it does not fit)
+  output_is_json: true
+  train_generation_target: 600
+  validation_instructions: "Verify the example strictly: (1) The user message MUST\
+    \ start on line 1 with either \"Mode: respond\" (followed by optional \"Context:\
+    \ ...\" and \"Partner: ...\") or \"Mode: initiate\" (followed by \"Topic: ...\"\
+    \ and optional \"Context: ...\"). (2) The assistant output must be a raw valid\
+    \ JSON object {\"phrases\": [...]} with exactly 8 non-empty, unique strings and\
+    \ no markdown fences. (3) For \"Mode: respond\" with Context, EVERY phrase must\
+    \ stay strictly coherent with both the Context history AND the Partner's latest\
+    \ utterance\u2014reject if phrases drift off-topic, reverse speaker roles (who\
+    \ asked whom), or fall back to generic caregiving cliches unrelated to the partner's\
+    \ message. (4) For \"Mode: respond\" to personal, casual, informational, or statement\
+    \ turns (like \"Can you repeat that?\", \"Where are you from?\", \"When is your\
+    \ birthday?\", or teasing), reject if phrases inappropriately say \"Yes, please\"\
+    \ or ignore the exact question/remark. (5) Reject if any phrase is duplicated/near-duplicated,\
+    \ sounds like an AI assistant, exceeds 14 words, or violates the mode or topic."
+trace_processing:
+  teacher_model_name: zai.glm-5.3-low-thinking
+tuning:
+  gradient_accumulation_steps: 4
+  learning_rate: 0.0002
+  num_train_epochs: 3
+  per_device_train_batch_size: 4
+  rlvr_llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+  rlvr_reward_metric: llm-judge-reference-free

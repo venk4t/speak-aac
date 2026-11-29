@@ -1,0 +1,14 @@
+base:
+  llm_num_parallel_requests: 32
+  student_model_name: LFM2.5-350M
+  task: question-answering
+  teacher_model_name: zai.glm-5.3-low-thinking
+evaluation:
+  llm_as_a_judge_model_name: zai.glm-5.3-low-thinking
+synthgen:
+  output_is_json: true
+tuning:
+  gradient_accumulation_steps: 1
+  learning_rate: 0.0002
+  num_train_epochs: 3
+  per_device_train_batch_size: 16

@@ -137,6 +137,16 @@ We strictly respect dataset and model licenses:
 
 ```text
 speak-app/
+├── distil-labs/                 # Full distil labs distillation pipeline & reproducible artifacts
+│   ├── log.md                   # Complete lineage ledger (all job IDs, scores, costs, rollback notes)
+│   ├── use-case.md              # Task scope, costly mistakes, and data strategy
+│   ├── IOS_INTEGRATION.md       # On-device GGUF & llama.xcframework integration guide
+│   ├── datasets/
+│   │   ├── root-v1/             # 12 curated seed rows, job_description.json & config.yaml
+│   │   └── d3-clean/            # 2,245 synthetic training rows (train.jsonl) + 118 held-out test rows (test.jsonl)
+│   ├── configs/                 # All synthgen (smoke-1, full-1, topup-2) & SLM training configs
+│   ├── evaluations/             # Held-out predictions for teacher (TE1/TE2) & all 4 student runs
+│   └── scripts/                 # clean_d3.py, error_analysis.py, eval_local_118.py, inspect_run.py
 ├── ios/                         # Core 100%-offline SwiftUI app (distil labs track)
 │   ├── SpeakAAC.xcodeproj       # Native iOS 17+ Xcode project
 │   └── SpeakAAC/
