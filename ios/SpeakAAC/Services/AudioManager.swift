@@ -59,10 +59,13 @@ final class AudioManager: NSObject, ObservableObject {
     }
 
     /// Starts real-time 24kHz mono Int16 PCM microphone streaming over WebSocket (`/ws/stt`).
-    /// If Gradium WebSocket cannot connect (e.g., Airplane Mode / no internet), automatically
-    /// switches seamlessly to Apple's on-device `SFSpeechRecognizer`.
+    /// When `preferOfflineOnly` is true (Offline Mode), skips network completely and launches
+    /// Apple's on-device `SFSpeechRecognizer` immediately.
+    /// When online, if Gradium WebSocket cannot connect (e.g., Airplane Mode / no internet),
+    /// automatically switches seamlessly to Apple's on-device `SFSpeechRecognizer`.
     func startLiveStreaming(
         backendURL: String,
+        preferOfflineOnly: Bool = false,
         onTranscript: @escaping @MainActor (String) -> Void,
         onFinished: @escaping @MainActor (String) -> Void,
         onError: @escaping @MainActor (String) -> Void
@@ -72,6 +75,17 @@ final class AudioManager: NSObject, ObservableObject {
         teardownAllSTT()
 
         self.activeOnFinished = onFinished
+
+        if preferOfflineOnly {
+            Task { [weak self] in
+                await self?.startOfflineAppleSTT(
+                    onTranscript: onTranscript,
+                    onFinished: onFinished,
+                    onError: onError
+                )
+            }
+            return true
+        }
 
         guard let wsURL = makeWebSocketURL(base: backendURL, path: "/ws/stt") else {
             // Invalid URL -> go straight to offline on-device speech recognition

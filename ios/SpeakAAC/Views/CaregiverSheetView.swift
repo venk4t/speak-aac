@@ -6,31 +6,60 @@ struct CaregiverSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var otpCode: String = ""
+    @State private var showCaregiverInsights: Bool = false
+    @State private var showInputSettings: Bool = false
     private var p: SpeakPalette { vm.palette }
 
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     // Header
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Caregiver Portal")
                             .font(.system(size: 24, weight: .bold, design: .rounded))
                             .foregroundStyle(p.text)
-                        Text("Protected settings, gaze calibration & live care insights")
+                        Text("Offline & online mode, care insights & input settings")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(p.muted)
                     }
 
-                    // Vonage 2FA Section -> Unlocks ClickHouse Insights
-                    if vm.caregiverToken == nil {
-                        vonageAuthCard
-                    } else {
-                        clickhouseInsightsSection
+                    // 1. First Option: Offline Mode / Online Mode Toggle Card
+                    connectionModeCard
+
+                    // 2. Caregiver Insights Dropdown (Vonage 2FA -> ClickHouse Care Summary)
+                    dropdownCard(
+                        title: "Caregiver Insights",
+                        subtitle: vm.isOnlineMode
+                            ? (vm.caregiverToken == nil ? "SMS 2FA required to view care summary" : "Unlocked · Live care summary")
+                            : "Enable Online Mode to view insights",
+                        symbol: "heart.text.square.fill",
+                        tint: p.accent,
+                        badge: vm.caregiverToken != nil ? "Unlocked" : (vm.isOnlineMode ? "2FA" : "Offline"),
+                        badgeTint: vm.caregiverToken != nil ? Color(hex: 0x10B981) : p.muted,
+                        isExpanded: $showCaregiverInsights
+                    ) {
+                        if !vm.isOnlineMode {
+                            offlineInsightsNotice
+                        } else if vm.caregiverToken == nil {
+                            vonageAuthContent
+                        } else {
+                            clickhouseInsightsContent
+                        }
                     }
 
-                    // Device & Demo Settings (Accessible to Setup)
-                    deviceSetupCard
+                    // 3. Input Settings Dropdown (renamed from Device & Eye Tracking)
+                    dropdownCard(
+                        title: "Input Settings",
+                        subtitle: "Appearance, gaze tracking, calibration & model",
+                        symbol: "eye.circle.fill",
+                        tint: Color(hex: 0x4F46E5),
+                        badge: gaze.trackingMode.rawValue,
+                        badgeTint: Color(hex: 0x4F46E5),
+                        isExpanded: $showInputSettings
+                    ) {
+                        inputSettingsContent
+                    }
                 }
                 .padding(20)
             }
@@ -45,9 +74,172 @@ struct CaregiverSheetView: View {
         }
     }
 
+    // MARK: - 1. Offline Mode / Online Mode Toggle
+
+    private var connectionModeCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill((vm.isOnlineMode ? Color(hex: 0x10B981) : Color(hex: 0x4F46E5)).opacity(0.14))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: vm.isOnlineMode ? "wifi" : "iphone.gen3")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(vm.isOnlineMode ? Color(hex: 0x10B981) : Color(hex: 0x4F46E5))
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(vm.isOnlineMode ? "Online Mode" : "Offline Mode")
+                        .font(.system(size: 16.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(p.text)
+                    Text(vm.isOnlineMode ? "Cloud features active" : "100% on-device · Zero internet")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(vm.isOnlineMode ? Color(hex: 0x10B981) : Color(hex: 0x4F46E5))
+                }
+
+                Spacer()
+
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { vm.isOnlineMode },
+                        set: { newValue in
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                vm.setOnlineMode(newValue)
+                            }
+                        }
+                    )
+                )
+                .labelsHidden()
+                .tint(Color(hex: 0x10B981))
+            }
+
+            Text(
+                vm.isOnlineMode
+                    ? "Enables Gradium live voice, Explore (Gemini & YouTube), Vonage 2FA, and ClickHouse Caregiver Insights."
+                    : "Core Listen & Speak run completely offline using on-device LFM2.5 and Apple speech. Turn on to unlock Explore, Gradium voice & Caregiver Insights."
+            )
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(p.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18)
+        .background(p.surfaceSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(
+                    (vm.isOnlineMode ? Color(hex: 0x10B981) : Color(hex: 0x4F46E5)).opacity(0.28),
+                    lineWidth: 1.2
+                )
+        )
+    }
+
+    // MARK: - Collapsible Dropdown Container
+
+    private func dropdownCard<Content: View>(
+        title: String,
+        subtitle: String,
+        symbol: String,
+        tint: Color,
+        badge: String,
+        badgeTint: Color,
+        isExpanded: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    isExpanded.wrappedValue.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(tint.opacity(0.14))
+                            .frame(width: 40, height: 40)
+                        Image(systemName: symbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(title)
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .foregroundStyle(p.text)
+                            Text(badge)
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .foregroundStyle(badgeTint)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(badgeTint.opacity(0.12))
+                                .clipShape(Capsule())
+                        }
+                        Text(subtitle)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(p.muted)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(p.muted)
+                        .rotationEffect(.degrees(isExpanded.wrappedValue ? 180 : 0))
+                        .frame(width: 28, height: 28)
+                        .background(p.surface)
+                        .clipShape(Circle())
+                }
+                .padding(16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded.wrappedValue {
+                Divider()
+                    .background(p.border)
+                    .padding(.horizontal, 16)
+
+                content()
+                    .padding(16)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(p.surfaceSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var offlineInsightsNotice: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Caregiver Insights uses Vonage SMS 2FA and ClickHouse Cloud, which require Online Mode.")
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(p.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    vm.setOnlineMode(true)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "wifi")
+                    Text("Switch to Online Mode")
+                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(hex: 0x10B981))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+    }
+
     // MARK: - Partner 3: Vonage Verify v2 (4-Step 2FA)
 
-    private var vonageAuthCard: some View {
+    private var vonageAuthContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "lock.shield.fill")
@@ -58,7 +250,7 @@ struct CaregiverSheetView: View {
             }
 
             if vm.caregiverRequestId == nil {
-                Text("Patient speech stays instant with zero login. Verify your caregiver number via SMS OTP to unlock ClickHouse trends and medical settings.")
+                Text("Patient speech stays instant with zero login. Verify your caregiver number via SMS OTP to unlock ClickHouse care insights.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(p.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -131,14 +323,11 @@ struct CaregiverSheetView: View {
                     .foregroundStyle(p.accent)
             }
         }
-        .padding(18)
-        .background(p.surfaceSoft)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: - Partner 4: ClickHouse Caregiver Well-Being & Theme Insights (Zero Tech Jargon)
 
-    private var clickhouseInsightsSection: some View {
+    private var clickhouseInsightsContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 HStack(spacing: 6) {
@@ -283,9 +472,6 @@ struct CaregiverSheetView: View {
                     .padding()
             }
         }
-        .padding(18)
-        .background(p.surfaceSoft)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .task { await vm.loadCaregiverInsights() }
     }
 
@@ -358,14 +544,10 @@ struct CaregiverSheetView: View {
         return "Today"
     }
 
-    // MARK: - Appearance, Gaze Calibration & Backend Connection
+    // MARK: - Input Settings (Appearance, Gaze Calibration, Model & Backend Connection)
 
-    private var deviceSetupCard: some View {
+    private var inputSettingsContent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Device & Eye Tracking")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(p.text)
-
             Picker("Appearance", selection: Binding(
                 get: { vm.appearance },
                 set: { vm.appearance = $0 }
@@ -477,8 +659,5 @@ struct CaregiverSheetView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(18)
-        .background(p.surfaceSoft)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

@@ -47,15 +47,17 @@ struct HomeView: View {
                     action: { vm.openTopics() }
                 )
 
-                heroCard(
-                    id: "home-explore",
-                    title: "Explore",
-                    subtitle: "Ask Gemini or watch YouTube hands-free",
-                    symbol: "safari.fill",
-                    tint: Color(hex: 0x059669),
-                    iconBg: vm.appearance == .light ? Color(hex: 0xECFDF5) : Color(hex: 0x10B981).opacity(0.18),
-                    action: { vm.openExplore() }
-                )
+                if vm.isOnlineMode {
+                    heroCard(
+                        id: "home-explore",
+                        title: "Explore",
+                        subtitle: "Ask Gemini or watch YouTube hands-free",
+                        symbol: "safari.fill",
+                        tint: Color(hex: 0x059669),
+                        iconBg: vm.appearance == .light ? Color(hex: 0xECFDF5) : Color(hex: 0x10B981).opacity(0.18),
+                        action: { vm.openExplore() }
+                    )
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 6)

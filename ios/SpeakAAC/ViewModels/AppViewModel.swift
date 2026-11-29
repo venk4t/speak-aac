@@ -134,6 +134,7 @@ final class AppViewModel: ObservableObject {
     @AppStorage("speak_backend_url") var backendURL: String = "https://unix-online-explains-participation.trycloudflare.com"
     @AppStorage("speak_appearance") var appearanceRaw: String = SpeakAppearance.light.rawValue
     @AppStorage("speak_use_on_device_llm") var useOnDeviceLLM: Bool = true
+    @AppStorage("speak_online_mode") var isOnlineMode: Bool = false
 
     @Published var route: SpeakRoute = .home
     @Published var partnerText: String = ""
@@ -322,6 +323,10 @@ final class AppViewModel: ObservableObject {
     func readAloudText(_ text: String) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
+        if !isOnlineMode {
+            audio.speakOfflineFallback(cleaned)
+            return
+        }
         Task {
             do {
                 let wav = try await api.synthesizeTTS(baseURL: backendURL, text: cleaned)
@@ -330,6 +335,20 @@ final class AppViewModel: ObservableObject {
                 }
             } catch {
                 audio.speakOfflineFallback(cleaned)
+            }
+        }
+    }
+
+    func setOnlineMode(_ enabled: Bool) {
+        isOnlineMode = enabled
+        objectWillChange.send()
+        if !enabled {
+            if case .explore = route {
+                navigateHome()
+            }
+            if !useOnDeviceLLM {
+                useOnDeviceLLM = true
+                Task { await preloadOnDeviceModel() }
             }
         }
     }
@@ -355,6 +374,7 @@ final class AppViewModel: ObservableObject {
 
                 let started = self.audio.startLiveStreaming(
                     backendURL: self.backendURL,
+                    preferOfflineOnly: !self.isOnlineMode,
                     onTranscript: { [weak self] liveText in
                         guard let self else { return }
                         if !liveText.isEmpty {
@@ -384,7 +404,7 @@ final class AppViewModel: ObservableObject {
         isLoadingPhrases = true
         defer { isLoadingPhrases = false }
 
-        if useOnDeviceLLM {
+        if useOnDeviceLLM || !isOnlineMode {
             do {
                 let res = try await onDeviceLLM.generatePhrases(
                     mode: "respond",
@@ -399,9 +419,12 @@ final class AppViewModel: ObservableObject {
                 onDeviceModelStatus = "Ready offline (\(res.modelName) · \(res.latencyMs) ms)"
                 return
             } catch {
-                // Fall back seamlessly to FastAPI backend if on-device model isn't available
+                if !isOnlineMode { return }
+                // Fall back seamlessly to FastAPI backend if online mode is active
             }
         }
+
+        guard isOnlineMode else { return }
 
         do {
             let res = try await api.fetchPhrases(
@@ -423,7 +446,7 @@ final class AppViewModel: ObservableObject {
         isLoadingPhrases = true
         defer { isLoadingPhrases = false }
 
-        if useOnDeviceLLM {
+        if useOnDeviceLLM || !isOnlineMode {
             do {
                 let res = try await onDeviceLLM.generatePhrases(
                     mode: "initiate",
@@ -437,8 +460,17 @@ final class AppViewModel: ObservableObject {
                 onDeviceModelStatus = "Ready offline (\(res.modelName) · \(res.latencyMs) ms)"
                 return
             } catch {
-                // Fall back seamlessly to FastAPI backend
+                if !isOnlineMode {
+                    phrases = topic.defaultPhrases
+                    return
+                }
+                // Fall back seamlessly to FastAPI backend if online mode is active
             }
+        }
+
+        guard isOnlineMode else {
+            phrases = topic.defaultPhrases
+            return
         }
 
         do {
@@ -496,34 +528,39 @@ final class AppViewModel: ObservableObject {
             topicName = "General"
         }
 
-        Task {
-            // Log anonymized telemetry to ClickHouse in background
-            await api.recordSelection(
-                baseURL: backendURL,
-                mode: mode,
-                topic: topicName,
-                engine: lastEngine,
-                latencyMs: lastLatencyMs,
-                rank: rank,
-                isEmergency: isEmergency
-            )
-        }
+        if isOnlineMode {
+            Task {
+                // Log anonymized telemetry to ClickHouse in background
+                await api.recordSelection(
+                    baseURL: backendURL,
+                    mode: mode,
+                    topic: topicName,
+                    engine: lastEngine,
+                    latencyMs: lastLatencyMs,
+                    rank: rank,
+                    isEmergency: isEmergency
+                )
+            }
 
-        Task {
-            do {
-                let wav = try await api.synthesizeTTS(baseURL: backendURL, text: text)
-                if !audio.playWAV(wav) {
+            Task {
+                do {
+                    let wav = try await api.synthesizeTTS(baseURL: backendURL, text: text)
+                    if !audio.playWAV(wav) {
+                        audio.speakOfflineFallback(text)
+                    }
+                } catch {
+                    // Seamless offline Apple voice fallback if Gradium or Wi-Fi is unreachable
                     audio.speakOfflineFallback(text)
                 }
-            } catch {
-                // Seamless offline Apple voice fallback if Gradium or Wi-Fi is unreachable
-                audio.speakOfflineFallback(text)
             }
+        } else {
+            // 100% offline mode: zero network calls, instant on-device Apple speech
+            audio.speakOfflineFallback(text)
         }
     }
 
-    /// Speaks a typed keyboard sentence via Gradium Garrett AND logs it to the frequent-phrase
-    /// training pipeline (auto-promotes into training_candidates.jsonl once used >= 2 times).
+    /// Speaks a typed keyboard sentence via on-device voice (offline) or Gradium Garrett (online)
+    /// AND logs it to the frequent-phrase training pipeline.
     func speakTypedPhrase(_ sentence: String, onLogged: @escaping (Int, Bool) -> Void) {
         let cleaned = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
@@ -536,6 +573,17 @@ final class AppViewModel: ObservableObject {
             return nil
         }()
 
+        // Persist frequency count locally
+        let key = "speak_typed_count_\(cleaned.lowercased())"
+        let localCount = UserDefaults.standard.integer(forKey: key) + 1
+        UserDefaults.standard.set(localCount, forKey: key)
+
+        if !isOnlineMode {
+            audio.speakOfflineFallback(cleaned)
+            onLogged(localCount, localCount >= 2)
+            return
+        }
+
         // Play audio immediately via Gradium Garrett (with offline fallback)
         Task {
             do {
@@ -547,11 +595,6 @@ final class AppViewModel: ObservableObject {
                 audio.speakOfflineFallback(cleaned)
             }
         }
-
-        // Persist frequency count locally + promote on backend training pipeline
-        let key = "speak_typed_count_\(cleaned.lowercased())"
-        let localCount = UserDefaults.standard.integer(forKey: key) + 1
-        UserDefaults.standard.set(localCount, forKey: key)
 
         Task {
             do {
