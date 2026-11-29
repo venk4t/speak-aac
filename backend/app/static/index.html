@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Speak AAC</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #151d36;
+      --surface-hover: #1e2a4d;
+      --accent: #38bdf8;
+      --accent-2: #a78bfa;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --radius: 20px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+    }
+    .shell {
+      width: 100%;
+      max-width: 520px;
+      padding: 14px 14px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand span { color: var(--accent); }
+    .pill-row { display: flex; gap: 6px; align-items: center; }
+    .badge {
+      font-size: 0.72rem;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid #263254;
+    }
+    .badge.ok { color: var(--success); border-color: rgba(34, 197, 94, 0.35); }
+    button {
+      font: inherit;
+      color: var(--text);
+      border: none;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease;
+    }
+    button:active { transform: scale(0.97); }
+    .caregiver-btn {
+      background: var(--surface);
+      border: 1px solid #2b3a63;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .spoken-banner {
+      background: linear-gradient(135deg, #162544, #1b1f3b);
+      border: 1px solid #2c3e6b;
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      min-height: 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .spoken-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+    .spoken-text { font-size: 1.15rem; font-weight: 700; margin-top: 2px; }
+    .mode-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+    .mode-btn {
+      padding: 12px 8px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 2px solid transparent;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+    .mode-btn.active { border-color: var(--accent); background: #19294d; }
+    .input-card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .row { display: flex; gap: 8px; }
+    input[type="text"], input[type="tel"] {
+      flex: 1;
+      background: #0d1428;
+      color: var(--text);
+      border: 1px solid #2c3c66;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.98rem;
+    }
+    .primary-btn {
+      background: var(--accent);
+      color: #061224;
+      font-weight: 800;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .secondary-btn {
+      background: #24335a;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+    .topics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .topic-btn {
+      background: #101830;
+      border: 1px solid #2a3963;
+      border-radius: 14px;
+      padding: 12px 10px;
+      font-weight: 700;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+    .topic-btn.emergency { border-color: rgba(239, 68, 68, 0.7); color: #fecaca; }
+    .topic-btn.selected { border-color: var(--accent); background: #1a2d57; }
+    .phrases-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    .phrase-bubble {
+      min-height: 92px;
+      padding: 14px 12px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 2px solid #293a66;
+      font-size: 1.02rem;
+      font-weight: 700;
+      line-height: 1.28;
+      text-align: left;
+      display: flex;
+      align-items: center;
+    }
+    .phrase-bubble:hover, .phrase-bubble:focus-visible {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+      outline: none;
+    }
+    .phrase-bubble.speaking {
+      border-color: var(--success);
+      background: #12312a;
+    }
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .scene-box {
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      background: #101933;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border-left: 3px solid var(--accent-2);
+    }
+    .hidden { display: none !important; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 18, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid #304273;
+      border-radius: 22px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .stat {
+      background: #0d1428;
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .stat .val { font-size: 1.3rem; font-weight: 800; color: var(--accent); }
+    .stat .lbl { font-size: 0.75rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand">Speak <span>AAC</span></div>
+      <div class="pill-row">
+        <span id="slmBadge" class="badge">SLM: checking…</span>
+        <button class="caregiver-btn" id="openCaregiverBtn">Caregiver 2FA</button>
+      </div>
+    </header>
+
+    <section class="spoken-banner" aria-live="polite">
+      <div class="spoken-label" id="spokenMeta">Ready — Gaze or tap a phrase to speak</div>
+      <div class="spoken-text" id="spokenText">Tap a topic, enter partner speech, or scan the room.</div>
+    </section>
+
+    <nav class="mode-bar">
+      <button class="mode-btn active" data-mode="respond">Respond</button>
+      <button class="mode-btn" data-mode="initiate">Topics</button>
+      <button class="mode-btn" data-mode="vision">See Room</button>
+    </nav>
+
+    <section id="respondPanel" class="input-card">
+      <div class="row">
+        <input id="partnerInput" type="text" placeholder="What did your partner just say?" value="Are you hungry? I can make soup or pasta." />
+        <button class="primary-btn" id="generateRespondBtn">Suggest</button>
+      </div>
+    </section>
+
+    <section id="initiatePanel" class="input-card hidden">
+      <div class="topics" id="topicsGrid"></div>
+    </section>
+
+    <section id="visionPanel" class="input-card hidden">
+      <div style="font-size:0.85rem;color:var(--muted);">Point your iPhone camera at a menu, pill bottle, object, or visitor (powered by Google DeepMind Gemini Multimodal).</div>
+      <div class="row">
+        <input id="cameraInput" type="file" accept="image/*" capture="environment" style="flex:1;color:var(--muted);" />
+        <button class="primary-btn" id="scanRoomBtn">Analyze</button>
+      </div>
+      <div id="sceneBox" class="scene-box hidden"></div>
+    </section>
+
+    <div class="meta-row">
+      <span id="engineInfo">Engine: —</span>
+      <button class="secondary-btn" id="refreshBtn">New 8 Phrases</button>
+    </div>
+
+    <section class="phrases-grid" id="phrasesGrid"></section>
+  </main>
+
+  <div id="caregiverModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:1.1rem;">Caregiver Portal (Vonage 2FA + ClickHouse)</strong>
+        <button class="secondary-btn" id="closeCaregiverBtn">Close</button>
+      </div>
+
+      <div id="authStepStart" style="display:flex;flex-direction:column;gap:8px;">
+        <div style="font-size:0.85rem;color:var(--muted);">Verify caregiver identity via Vonage SMS OTP to protect patient settings & insights.</div>
+        <div class="row">
+          <input id="phoneInput" type="tel" placeholder="+491701234567" />
+          <button class="primary-btn" id="sendOtpBtn">Send OTP</button>
+        </div>
+      </div>
+
+      <div id="authStepVerify" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+        <div id="otpSentMsg" style="font-size:0.85rem;color:var(--accent);"></div>
+        <div class="row">
+          <input id="otpInput" type="text" placeholder="Enter 4-6 digit code" />
+          <button class="primary-btn" id="verifyOtpBtn">Verify</button>
+        </div>
+      </div>
+
+      <div id="authError" style="font-size:0.82rem;color:#fca5a5;"></div>
+
+      <div id="caregiverDashboard" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="font-size:0.82rem;color:var(--success);">2FA Verified — Live ClickHouse Care & AI Insights</div>
+        <div class="stat-grid" id="insightsStats"></div>
+        <div id="insightsTopics" style="font-size:0.85rem;color:#cbd5e1;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      mode: "respond",
+      topic: "Food & Drink",
+      engine: "local-lfm2.5",
+      latencyMs: 0,
+      phrases: [],
+      verifyRequestId: null,
+      caregiverToken: null,
+    };
+
+    const TOPICS = [
+      "Emergency", "Comfort & Pain", "Food & Drink", "Bathroom",
+      "Medicine & Care", "Love & Family", "Feelings", "Outside",
+      "Entertainment", "Small Talk"
+    ];
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        const badge = document.getElementById("slmBadge");
+        if (data.local_slm.healthy) {
+          badge.textContent = "LFM2.5 Local: ON";
+          badge.classList.add("ok");
+        } else {
+          badge.textContent = "LFM2.5 Local: OFF";
+        }
+      } catch (_) {}
+    }
+
+    function renderTopics() {
+      const grid = document.getElementById("topicsGrid");
+      grid.innerHTML = "";
+      TOPICS.forEach((topic) => {
+        const btn = document.createElement("button");
+        btn.className = "topic-btn" + (topic === "Emergency" ? " emergency" : "") + (topic === state.topic ? " selected" : "");
+        btn.textContent = topic;
+        btn.onclick = () => {
+          state.topic = topic;
+          renderTopics();
+          fetchPhrases(false);
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function renderPhrases(phrases) {
+      state.phrases = phrases;
+      const grid = document.getElementById("phrasesGrid");
+      grid.innerHTML = "";
+      phrases.forEach((phrase, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "phrase-bubble";
+        btn.textContent = phrase;
+        btn.onclick = () => speakPhrase(phrase, idx + 1, btn);
+        grid.appendChild(btn);
+      });
+    }
+
+    async function fetchPhrases(regenerated = false) {
+      document.getElementById("engineInfo").textContent = "Generating 8 phrases…";
+      const body = state.mode === "respond"
+        ? { mode: "respond", partner: document.getElementById("partnerInput").value, regenerated }
+        : { mode: "initiate", topic: state.topic, regenerated };
+      const res = await fetch("/api/phrases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      state.engine = data.engine;
+      state.latencyMs = data.latency_ms;
+      document.getElementById("engineInfo").textContent = `Engine: ${data.engine} (${data.model}) · ${data.latency_ms} ms`;
+      renderPhrases(data.phrases);
+    }
+
+    async function scanRoom() {
+      const file = document.getElementById("cameraInput").files[0];
+      if (!file) {
+        alert("Choose or capture an image first.");
+        return;
+      }
+      document.getElementById("engineInfo").textContent = "Gemini Multimodal analyzing room…";
+      const form = new FormData();
+      form.append("image", file);
+      const res = await fetch("/api/vision/phrases", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("engineInfo").textContent = data.detail || "Vision failed";
+        return;
+      }
+      state.engine = data.engine;
+      state.latencyMs = data.latency_ms;
+      const box = document.getElementById("sceneBox");
+      box.textContent = `${data.scene_summary} (${(data.detected_cues || []).join(", ")})`;
+      box.classList.remove("hidden");
+      document.getElementById("engineInfo").textContent = `Engine: ${data.engine} (${data.model}) · ${data.latency_ms} ms`;
+      renderPhrases(data.phrases);
+    }
+
+    async function speakPhrase(text, rank, btnEl) {
+      document.querySelectorAll(".phrase-bubble").forEach(b => b.classList.remove("speaking"));
+      btnEl.classList.add("speaking");
+      document.getElementById("spokenText").textContent = text;
+      document.getElementById("spokenMeta").textContent = "Speaking…";
+
+      fetch("/api/events/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: state.mode,
+          topic: state.mode === "initiate" ? state.topic : (state.mode === "vision" ? "See the Room" : "Conversation"),
+          engine: state.engine,
+          latency_ms: state.latencyMs,
+          selected_rank: rank,
+          is_emergency: state.topic === "Emergency",
+        }),
+      }).catch(() => {});
+
+      try {
+        const res = await fetch("/api/voice/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          document.getElementById("spokenMeta").textContent = `Spoken via Gradium (${res.headers.get("X-Latency-Ms") || "?"} ms)`;
+          await audio.play();
+          return;
+        }
+      } catch (_) {}
+
+      document.getElementById("spokenMeta").textContent = "Spoken via Device Voice (offline fallback)";
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+      }
+    }
+
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.onclick = () => {
+        state.mode = btn.dataset.mode;
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b === btn));
+        document.getElementById("respondPanel").classList.toggle("hidden", state.mode !== "respond");
+        document.getElementById("initiatePanel").classList.toggle("hidden", state.mode !== "initiate");
+        document.getElementById("visionPanel").classList.toggle("hidden", state.mode !== "vision");
+        if (state.mode !== "vision") fetchPhrases(false);
+      };
+    });
+
+    document.getElementById("generateRespondBtn").onclick = () => fetchPhrases(false);
+    document.getElementById("refreshBtn").onclick = () => fetchPhrases(true);
+    document.getElementById("scanRoomBtn").onclick = scanRoom;
+
+    const modal = document.getElementById("caregiverModal");
+    document.getElementById("openCaregiverBtn").onclick = () => modal.classList.remove("hidden");
+    document.getElementById("closeCaregiverBtn").onclick = () => modal.classList.add("hidden");
+
+    document.getElementById("sendOtpBtn").onclick = async () => {
+      document.getElementById("authError").textContent = "";
+      const phone = document.getElementById("phoneInput").value;
+      const res = await fetch("/api/caregiver/auth/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, channel: "sms" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("authError").textContent = data.detail || "OTP failed";
+        return;
+      }
+      state.verifyRequestId = data.request_id;
+      document.getElementById("otpSentMsg").textContent = `OTP sent via Vonage SMS to ${data.masked_phone}`;
+      document.getElementById("authStepVerify").classList.remove("hidden");
+    };
+
+    document.getElementById("verifyOtpBtn").onclick = async () => {
+      document.getElementById("authError").textContent = "";
+      const code = document.getElementById("otpInput").value;
+      const res = await fetch("/api/caregiver/auth/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: state.verifyRequestId, code }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("authError").textContent = data.detail || "Verification denied";
+        return;
+      }
+      state.caregiverToken = data.access_token;
+      document.getElementById("authStepStart").classList.add("hidden");
+      document.getElementById("authStepVerify").classList.add("hidden");
+      document.getElementById("caregiverDashboard").classList.remove("hidden");
+      loadInsights();
+    };
+
+    async function loadInsights() {
+      const res = await fetch("/api/caregiver/insights", {
+        headers: { Authorization: `Bearer ${state.caregiverToken}` },
+      });
+      const data = await res.json();
+      const s = data.summary || {};
+      const statsEl = document.getElementById("insightsStats");
+      statsEl.replaceChildren();
+      [
+        [String(s.emergency_count ?? 0), "Urgent Help Alerts"],
+        [String(s.pain_count ?? 0), "Pain Check-ins"],
+        [String(s.medicine_count ?? 0), "Medicine Requests"],
+        [String((data.by_topic && data.by_topic[0] && data.by_topic[0].topic) || "None"), "Top Theme Today"],
+      ].forEach(([val, lbl]) => {
+        const card = document.createElement("div");
+        card.className = "stat";
+        const vEl = document.createElement("div");
+        vEl.className = "val";
+        vEl.textContent = val;
+        const lEl = document.createElement("div");
+        lEl.className = "lbl";
+        lEl.textContent = lbl;
+        card.appendChild(vEl);
+        card.appendChild(lEl);
+        statsEl.appendChild(card);
+      });
+      const topics = (data.by_topic || []).map(t => `${t.topic}: ${t.turns}`).join(" · ");
+      document.getElementById("insightsTopics").textContent = topics || "No care themes yet.";
+    }
+
+    renderTopics();
+    loadHealth();
+    fetchPhrases(false);
+  </script>
+</body>
+</html>
