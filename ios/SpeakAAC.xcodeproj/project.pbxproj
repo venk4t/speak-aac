@@ -21,9 +21,6 @@
 		AA0100010001000100010012 /* CaregiverSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010012 /* CaregiverSheetView.swift */; };
 		AA0100010001000100010013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010013 /* Assets.xcassets */; };
 		AA0100010001000100010014 /* OnDeviceLLMService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010015 /* OnDeviceLLMService.swift */; };
-		AA0100010001000100010015 /* speak-aac-1.2b-iter2-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010016 /* speak-aac-1.2b-iter2-Q4_K_M.gguf */; };
-		AA0100010001000100010016 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010018 /* llama.xcframework */; };
-		AA0100010001000100010017 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010018 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		AA0100010001000100010018 /* SwipeWordDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010019 /* SwipeWordDecoder.swift */; };
 		AA0100010001000100010019 /* GazeKeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010020 /* GazeKeyboardView.swift */; };
 		AA0100010001000100010020 /* ExploreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0100010001000100010021 /* ExploreView.swift */; };
@@ -36,7 +33,6 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				AA0100010001000100010017 /* llama.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -73,7 +69,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AA0100010001000100010016 /* llama.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -232,7 +227,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0100010001000100010013 /* Assets.xcassets in Resources */,
-				AA0100010001000100010015 /* speak-aac-1.2b-iter2-Q4_K_M.gguf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

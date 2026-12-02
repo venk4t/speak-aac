@@ -15,6 +15,7 @@ struct SpeakAACApp: App {
                     UIApplication.shared.isIdleTimerDisabled = true
                 }
                 .task {
+                    viewModel.audio.refreshPersonalVoice()
                     await viewModel.preloadOnDeviceModel()
                 }
         }

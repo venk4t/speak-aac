@@ -1,0 +1,5 @@
+
+== results/finetuned-bolt-e4b.jsonl
+valid 8-phrase JSON: strict 118/118 (100.0%) | lenient 118/118
+judge score (nvidia/Nemotron-3-Ultra-550b-a55b): 0.6017 over 117 rows
+latency: avg 3205 ms | p50 3140 | p95 3967

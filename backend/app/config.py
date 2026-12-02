@@ -15,6 +15,16 @@ class Settings(BaseSettings):
     llama_server_url: str = Field(default="http://127.0.0.1:8089")
     local_slm_model_name: str = Field(default="speak-aac-lfm2.5-1.2b-q4_k_m")
 
+    # NVIDIA Nemotron (primary phrase engine; stock NVIDIA API or fine-tuned distil labs endpoint)
+    nemotron_base_url: str = Field(default="https://integrate.api.nvidia.com/v1")
+    nemotron_api_key: str = Field(default="")
+    nemotron_model: str = Field(default="nvidia/nemotron-3.5-lightning-30b-a3b")
+    nemotron_disable_thinking: bool = Field(default=True)
+    nemotron_timeout_s: float = Field(default=20.0)
+    # Hackathon build: Nemotron via Nebius Token Factory is the ONLY AI partner.
+    # Set ENABLE_LEGACY_PARTNERS=true to re-enable the archived local LFM2.5 + Gemini fallbacks.
+    enable_legacy_partners: bool = Field(default=False)
+
     # Partner 1: Gradium (Real-time Voice TTS & STT)
     gradium_api_key: str = Field(default="")
     gradium_voice_id: str = Field(default="POBHtemksfWQbng0")
@@ -57,6 +67,7 @@ class Settings(BaseSettings):
 
     def partner_status(self) -> dict[str, bool]:
         return {
+            "nemotron": bool(self.nemotron_api_key.strip()),
             "gradium": bool(self.gradium_api_key.strip()),
             "gemini": bool(self.gemini_api_key.strip()),
             "vonage": bool(self.vonage_api_key.strip() and self.vonage_api_secret.strip()),

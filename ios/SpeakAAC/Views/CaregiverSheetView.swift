@@ -116,7 +116,7 @@ struct CaregiverSheetView: View {
 
             Text(
                 vm.isOnlineMode
-                    ? "Enables Gradium live voice, Explore (Gemini & YouTube), Vonage 2FA, and ClickHouse Caregiver Insights."
+                    ? "Enables Gradium live voice, Explore (Ask Nemotron, Watch & Socials), Vonage 2FA, and ClickHouse Caregiver Insights."
                     : "Core Listen & Speak run completely offline using on-device LFM2.5 and Apple speech. Turn on to unlock Explore, Gradium voice & Caregiver Insights."
             )
             .font(.system(size: 12.5, weight: .medium))
@@ -603,6 +603,81 @@ struct CaregiverSheetView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.border, lineWidth: 1.2))
             }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Voice")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(p.text)
+                Text("Speak can talk in your own voice with Apple Personal Voice. Create it once in iPhone Settings → Accessibility → Personal Voice (about 15 minutes of reading), then allow Speak to use it.")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(p.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    Task { await vm.audio.requestPersonalVoice() }
+                } label: {
+                    HStack {
+                        Image(systemName: "person.wave.2.fill")
+                        Text(vm.audio.isPersonalVoiceReady ? "Personal Voice connected" : "Use my Personal Voice")
+                            .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                    }
+                    .foregroundStyle(p.text)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(p.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                Text(vm.audio.personalVoiceStatus)
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(vm.audio.isPersonalVoiceReady ? Color(hex: 0x10B981) : p.muted)
+                Button {
+                    vm.audio.speakOfflineFallback("Hi, this is my voice.")
+                } label: {
+                    Label("Test voice", systemImage: "speaker.wave.2.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(p.accent)
+                }
+                Toggle(isOn: $vm.useGradiumVoice) {
+                    Text("Use Gradium cloud voice instead (needs API key)")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(p.muted)
+                }
+                .tint(p.accent)
+            }
+            .padding(12)
+            .background(p.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.border, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Explore → Watch")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(p.text)
+                Picker("Video platform", selection: $vm.watchPlatformRaw) {
+                    ForEach(VideoPlatform.allCases) { platform in
+                        Text(platform.title).tag(platform.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(p.accent)
+
+                Text("Explore → Socials (up to 4)")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(p.text)
+                ForEach(0..<4, id: \.self) { idx in
+                    Picker("App \(idx + 1)", selection: vm.socialSlotBinding(idx)) {
+                        Text("Not connected").tag("")
+                        ForEach(SocialApp.allCases) { app in
+                            Text(app.title).tag(app.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(p.accent)
+                }
+            }
+            .padding(12)
+            .background(p.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.border, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 8) {
                 Toggle(isOn: $vm.useOnDeviceLLM) {

@@ -1,0 +1,22 @@
+model: base-mlx4
+train: true
+data: data
+fine_tune_type: lora
+num_layers: 16
+mask_prompt: true
+batch_size: 4
+iters: 150
+learning_rate: 1.0e-4
+lr_schedule:
+  name: cosine_decay
+  warmup: 10
+  warmup_init: 1.0e-6
+  arguments: [1.0e-4, 140, 1.0e-5]
+max_seq_length: 640
+steps_per_report: 10
+steps_per_eval: 75
+val_batches: 5
+save_every: 25
+adapter_path: adapters-v2
+grad_checkpoint: true
+seed: 7

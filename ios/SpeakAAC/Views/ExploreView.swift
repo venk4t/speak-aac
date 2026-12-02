@@ -2,8 +2,117 @@ import SwiftUI
 import WebKit
 
 enum ExploreTab: String, CaseIterable {
-    case gemini = "Gemini"
-    case youtube = "YouTube"
+    case gemini = "Gemini"      // Ask (answers by NVIDIA Nemotron via backend; Gemini fallback)
+    case youtube = "YouTube"    // Watch (YouTube in-app, or the video platform chosen in Settings)
+    case socials = "Socials"    // Socials (apps connected in Settings)
+}
+
+/// Video platform behind Explore -> Watch (chosen in Settings).
+enum VideoPlatform: String, CaseIterable, Identifiable {
+    case youtube, primeVideo, netflix, disneyPlus, appleTV
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .youtube: return "YouTube"
+        case .primeVideo: return "Prime Video"
+        case .netflix: return "Netflix"
+        case .disneyPlus: return "Disney+"
+        case .appleTV: return "Apple TV"
+        }
+    }
+    var appURL: URL? {
+        switch self {
+        case .youtube: return URL(string: "youtube://")
+        case .primeVideo: return URL(string: "aiv://")
+        case .netflix: return URL(string: "nflx://")
+        case .disneyPlus: return URL(string: "disneyplus://")
+        case .appleTV: return URL(string: "videos://")
+        }
+    }
+    var webURL: URL? {
+        switch self {
+        case .youtube: return URL(string: "https://m.youtube.com")
+        case .primeVideo: return URL(string: "https://www.primevideo.com")
+        case .netflix: return URL(string: "https://www.netflix.com")
+        case .disneyPlus: return URL(string: "https://www.disneyplus.com")
+        case .appleTV: return URL(string: "https://tv.apple.com")
+        }
+    }
+    var tint: UInt32 {
+        switch self {
+        case .youtube: return 0xE11D48
+        case .primeVideo: return 0x0EA5E9
+        case .netflix: return 0xDC2626
+        case .disneyPlus: return 0x1D4ED8
+        case .appleTV: return 0x111827
+        }
+    }
+}
+
+/// Social apps that can be connected to Explore -> Socials (up to 4, chosen in Settings).
+enum SocialApp: String, CaseIterable, Identifiable {
+    case instagram, x, facebook, whatsapp, tiktok, linkedin, threads, reddit
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .instagram: return "Instagram"
+        case .x: return "X"
+        case .facebook: return "Facebook"
+        case .whatsapp: return "WhatsApp"
+        case .tiktok: return "TikTok"
+        case .linkedin: return "LinkedIn"
+        case .threads: return "Threads"
+        case .reddit: return "Reddit"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .instagram: return "camera.fill"
+        case .x: return "at"
+        case .facebook: return "person.2.fill"
+        case .whatsapp: return "message.fill"
+        case .tiktok: return "music.note"
+        case .linkedin: return "briefcase.fill"
+        case .threads: return "text.bubble.fill"
+        case .reddit: return "bubble.left.and.bubble.right.fill"
+        }
+    }
+    var tint: UInt32 {
+        switch self {
+        case .instagram: return 0xDB2777
+        case .x: return 0x111827
+        case .facebook: return 0x2563EB
+        case .whatsapp: return 0x16A34A
+        case .tiktok: return 0x0F172A
+        case .linkedin: return 0x0A66C2
+        case .threads: return 0x374151
+        case .reddit: return 0xEA580C
+        }
+    }
+    var appURL: URL? {
+        switch self {
+        case .instagram: return URL(string: "instagram://app")
+        case .x: return URL(string: "twitter://timeline")
+        case .facebook: return URL(string: "fb://feed")
+        case .whatsapp: return URL(string: "whatsapp://")
+        case .tiktok: return URL(string: "snssdk1233://")
+        case .linkedin: return URL(string: "linkedin://")
+        case .threads: return URL(string: "barcelona://")
+        case .reddit: return URL(string: "reddit://")
+        }
+    }
+    var webURL: URL? {
+        switch self {
+        case .instagram: return URL(string: "https://www.instagram.com")
+        case .x: return URL(string: "https://x.com")
+        case .facebook: return URL(string: "https://www.facebook.com")
+        case .whatsapp: return URL(string: "https://www.whatsapp.com")
+        case .tiktok: return URL(string: "https://www.tiktok.com")
+        case .linkedin: return URL(string: "https://www.linkedin.com")
+        case .threads: return URL(string: "https://www.threads.net")
+        case .reddit: return URL(string: "https://www.reddit.com")
+        }
+    }
 }
 
 /// Editorial Explore Hub:
@@ -49,16 +158,24 @@ struct ExploreView: View {
                 .padding(.horizontal, 16)
 
             // 2. Floating Airbnb-Style Query / Search Pill -> Opens Keys-Only Keyboard
-            if vm.activeYouTubeVideo == nil {
+            if vm.activeYouTubeVideo == nil
+                && (vm.exploreTab == .gemini || (vm.exploreTab == .youtube && vm.watchPlatform == .youtube)) {
                 floatingSearchBar
                     .padding(.horizontal, 16)
             }
 
             // 3. Active Tab Content
-            if vm.exploreTab == .gemini {
+            switch vm.exploreTab {
+            case .gemini:
                 geminiContent
-            } else {
-                youtubeContent
+            case .youtube:
+                if vm.watchPlatform == .youtube {
+                    youtubeContent
+                } else {
+                    externalWatchContent
+                }
+            case .socials:
+                socialsContent
             }
         }
         .onChange(of: vm.activeYouTubeVideo?.video_id) { _, _ in
@@ -75,14 +192,14 @@ struct ExploreView: View {
     private var topModeToggle: some View {
         HStack(spacing: 10) {
             segmentPill(
-                tab: .gemini,
-                title: "Gemini",
-                symbol: "sparkles",
-                tint: Color(hex: 0x4F46E5)
+                tab: .socials,
+                title: "Socials",
+                symbol: "bubble.left.and.bubble.right.fill",
+                tint: Color(hex: 0x16A34A)
             )
             segmentPill(
                 tab: .youtube,
-                title: "YouTube",
+                title: "Watch",
                 symbol: "play.rectangle.fill",
                 tint: Color(hex: 0xE11D48)
             )
@@ -100,8 +217,9 @@ struct ExploreView: View {
             dwellTint: tint,
             action: {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    vm.exploreTab = tab
-                    if tab == .gemini {
+                    // Looking at the active button again returns to Ask.
+                    vm.exploreTab = selected ? .gemini : tab
+                    if vm.exploreTab != .youtube {
                         vm.activeYouTubeVideo = nil
                     }
                 }
@@ -125,7 +243,7 @@ struct ExploreView: View {
         let isGemini = vm.exploreTab == .gemini
         let tint = isGemini ? Color(hex: 0x4F46E5) : Color(hex: 0xE11D48)
         let currentQuery = isGemini ? vm.exploreGeminiQuery : vm.exploreYouTubeQuery
-        let placeholder = isGemini ? "Ask Gemini anything…" : "Search YouTube videos…"
+        let placeholder = isGemini ? "Ask anything…" : "Search YouTube videos…"
 
         return TactileGazeCard(
             targetId: "explore-open-keyboard",
@@ -178,7 +296,7 @@ struct ExploreView: View {
                                 ProgressView()
                                     .tint(Color(hex: 0x4F46E5))
                                     .scaleEffect(1.1)
-                                Text("Thinking with Gemini…")
+                                Text("Thinking with Nemotron…")
                                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                                     .foregroundStyle(p.muted)
                             }
@@ -317,7 +435,7 @@ struct ExploreView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 11, weight: .bold))
-                    Text("GEMINI")
+                    Text(answer.model.lowercased().contains("nemotron") ? "NEMOTRON" : "GEMINI")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1.3)
                 }
@@ -701,6 +819,82 @@ struct ExploreView: View {
                     .frame(maxWidth: .infinity, minHeight: 54)
                 }
             }
+        }
+    }
+
+    // MARK: - Watch on another platform (Prime Video, Netflix, … chosen in Settings)
+
+    private var externalWatchContent: some View {
+        let platform = vm.watchPlatform
+        return VStack(alignment: .leading, spacing: 14) {
+            TactileGazeCard(
+                targetId: "watch-open-platform",
+                palette: p,
+                cornerRadius: 28,
+                lipHeight: 5,
+                dwellTint: Color(hex: platform.tint),
+                action: { vm.openExternal(app: platform.appURL, web: platform.webURL) }
+            ) {
+                VStack(spacing: 16) {
+                    Image(systemName: "play.tv.fill")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundStyle(Color(hex: platform.tint))
+                    Text("Open \(platform.title)")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(p.text)
+                }
+                .frame(maxWidth: .infinity, minHeight: 220)
+            }
+            Text("Change the video platform in Settings.")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(p.muted)
+                .padding(.horizontal, 6)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: - Socials (up to 4 connected apps, chosen in Settings)
+
+    private var socialsContent: some View {
+        let apps = vm.connectedSocialApps
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                if apps.isEmpty {
+                    Text("Connect up to 4 apps (e.g. Instagram, X) in Settings.")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(p.muted)
+                        .padding(.horizontal, 4)
+                }
+                LazyVGrid(columns: twoColumns, spacing: 14) {
+                    ForEach(apps) { app in
+                        TactileGazeCard(
+                            targetId: "socials-\(app.rawValue)",
+                            palette: p,
+                            cornerRadius: 26,
+                            lipHeight: 4.5,
+                            dwellTint: Color(hex: app.tint),
+                            action: { vm.openExternal(app: app.appURL, web: app.webURL) }
+                        ) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                Image(systemName: app.symbol)
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundStyle(Color(hex: app.tint))
+                                    .frame(width: 50, height: 50)
+                                    .background(Color(hex: app.tint).opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                Spacer(minLength: 0)
+                                Text(app.title)
+                                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                                    .foregroundStyle(p.text)
+                            }
+                            .padding(18)
+                            .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
         }
     }
 }

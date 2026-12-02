@@ -15,6 +15,10 @@ def make_test_client(**overrides) -> TestClient:
         gemini_api_key="test-gemini-key",
         vonage_api_key="test-vonage-key",
         vonage_api_secret="test-vonage-secret",
+        # These tests cover the archived legacy paths (local LFM2.5 + Gemini) with mocks,
+        # so never hit the live Nemotron key from .env.
+        nemotron_api_key=overrides.pop("nemotron_api_key", ""),
+        enable_legacy_partners=overrides.pop("enable_legacy_partners", True),
         **overrides,
     )
     app = create_app(settings=settings)

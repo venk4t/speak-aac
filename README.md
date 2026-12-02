@@ -137,7 +137,7 @@ We strictly respect dataset and model licenses:
 
 ```text
 speak-app/
-├── distil-labs/                 # Full distil labs distillation pipeline & reproducible artifacts
+├── backup/distil-labs-lfm2.5-finetune/ # (archived) Full distil labs distillation pipeline & reproducible artifacts
 │   ├── log.md                   # Complete lineage ledger (all job IDs, scores, costs, rollback notes)
 │   ├── use-case.md              # Task scope, costly mistakes, and data strategy
 │   ├── IOS_INTEGRATION.md       # On-device GGUF & llama.xcframework integration guide

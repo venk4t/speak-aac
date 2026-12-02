@@ -51,7 +51,7 @@ struct HomeView: View {
                     heroCard(
                         id: "home-explore",
                         title: "Explore",
-                        subtitle: "Ask Gemini or watch YouTube hands-free",
+                        subtitle: "Ask Nemotron, watch videos & socials",
                         symbol: "safari.fill",
                         tint: Color(hex: 0x059669),
                         iconBg: vm.appearance == .light ? Color(hex: 0xECFDF5) : Color(hex: 0x10B981).opacity(0.18),

@@ -131,10 +131,13 @@ struct TopicCategory: Identifiable, Equatable {
 
 @MainActor
 final class AppViewModel: ObservableObject {
-    @AppStorage("speak_backend_url") var backendURL: String = "https://unix-online-explains-participation.trycloudflare.com"
+    @AppStorage("speak_backend_url") var backendURL: String = "https://proceeding-garlic-describing-repository.trycloudflare.com"
     @AppStorage("speak_appearance") var appearanceRaw: String = SpeakAppearance.light.rawValue
-    @AppStorage("speak_use_on_device_llm") var useOnDeviceLLM: Bool = true
-    @AppStorage("speak_online_mode") var isOnlineMode: Bool = false
+    @AppStorage("speak_use_on_device_llm_v2") var useOnDeviceLLM: Bool = false  // on-device LFM archived; Nemotron (Nebius) is primary
+    @AppStorage("speak_online_mode_v2") var isOnlineMode: Bool = true  // Nemotron via Nebius needs the network
+    /// Voice: Apple on-device + Personal Voice is the default. Gradium cloud voice is kept but off.
+    @AppStorage("speak_use_gradium_voice") var useGradiumVoice: Bool = false
+    private var useCloudVoice: Bool { isOnlineMode && useGradiumVoice }
 
     @Published var route: SpeakRoute = .home
     @Published var partnerText: String = ""
@@ -157,6 +160,8 @@ final class AppViewModel: ObservableObject {
 
     // Explore state (Gemini Editorial Q&A + Hands-Free YouTube)
     @Published var exploreTab: ExploreTab = .gemini
+    @AppStorage("speak_watch_platform") var watchPlatformRaw: String = VideoPlatform.youtube.rawValue
+    @AppStorage("speak_social_apps") var socialAppsRaw: String = "instagram,x,whatsapp,facebook"
     @Published var exploreGeminiQuery: String = ""
     @Published var exploreGeminiAnswer: ExploreGeminiAPIResponse? = nil
     @Published var exploreYouTubeQuery: String = ""
@@ -188,8 +193,9 @@ final class AppViewModel: ObservableObject {
             self?.objectWillChange.send()
         }
         // Auto-upgrade old local IP / localhost defaults to the live HTTPS tunnel
-        if backendURL == "http://127.0.0.1:8000" || backendURL == "http://10.21.29.145:8000" {
-            backendURL = "https://unix-online-explains-participation.trycloudflare.com"
+        if backendURL == "http://127.0.0.1:8000" || backendURL == "http://10.21.29.145:8000"
+            || backendURL == "https://unix-online-explains-participation.trycloudflare.com" {
+            backendURL = "https://proceeding-garlic-describing-repository.trycloudflare.com"
         }
     }
     let onDeviceLLM = OnDeviceLLMService()
@@ -264,6 +270,51 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Explore: Watch platform & connected Socials (configured in Settings)
+
+    var watchPlatform: VideoPlatform {
+        VideoPlatform(rawValue: watchPlatformRaw) ?? .youtube
+    }
+
+    /// Up to 4 connected social apps, in the order chosen in Settings.
+    var connectedSocialApps: [SocialApp] {
+        var seen = Set<SocialApp>()
+        return socialAppsRaw
+            .split(separator: ",")
+            .compactMap { SocialApp(rawValue: String($0)) }
+            .filter { seen.insert($0).inserted }
+            .prefix(4)
+            .map { $0 }
+    }
+
+    /// Settings binding for social slot 0...3 ("" = not connected).
+    func socialSlotBinding(_ idx: Int) -> Binding<String> {
+        Binding(
+            get: {
+                let parts = self.socialAppsRaw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                return idx < parts.count ? parts[idx] : ""
+            },
+            set: { newValue in
+                var parts = self.socialAppsRaw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                while parts.count < 4 { parts.append("") }
+                parts[idx] = newValue
+                self.socialAppsRaw = parts.prefix(4).joined(separator: ",")
+                self.objectWillChange.send()
+            }
+        )
+    }
+
+    /// Opens an installed app, or its website when the app isn't installed.
+    func openExternal(app: URL?, web: URL?) {
+        guard let app else {
+            if let web { UIApplication.shared.open(web) }
+            return
+        }
+        UIApplication.shared.open(app, options: [:]) { ok in
+            if !ok, let web { UIApplication.shared.open(web) }
+        }
+    }
+
     func submitExploreGemini(_ query: String, priorContext: String? = nil) {
         let cleaned = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
@@ -323,7 +374,7 @@ final class AppViewModel: ObservableObject {
     func readAloudText(_ text: String) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
-        if !isOnlineMode {
+        if !useCloudVoice {
             audio.speakOfflineFallback(cleaned)
             return
         }
@@ -374,7 +425,7 @@ final class AppViewModel: ObservableObject {
 
                 let started = self.audio.startLiveStreaming(
                     backendURL: self.backendURL,
-                    preferOfflineOnly: !self.isOnlineMode,
+                    preferOfflineOnly: !self.useCloudVoice,
                     onTranscript: { [weak self] liveText in
                         guard let self else { return }
                         if !liveText.isEmpty {
@@ -403,6 +454,22 @@ final class AppViewModel: ObservableObject {
     func refreshRespondPhrases(regenerated: Bool) async {
         isLoadingPhrases = true
         defer { isLoadingPhrases = false }
+
+        // Primary: NVIDIA Nemotron via backend when online; on-device LFM2.5 stays as the offline fallback.
+        if isOnlineMode {
+            if let res = try? await api.fetchPhrases(
+                baseURL: backendURL,
+                mode: "respond",
+                partner: partnerText,
+                regenerated: regenerated
+            ), res.engine.hasPrefix("nemotron") {
+                phrases = res.phrases
+                cachedListenPhrases = res.phrases
+                lastEngine = res.engine
+                lastLatencyMs = res.latency_ms
+                return
+            }
+        }
 
         if useOnDeviceLLM || !isOnlineMode {
             do {
@@ -445,6 +512,21 @@ final class AppViewModel: ObservableObject {
     func loadTopicPhrases(_ topic: TopicCategory, regenerated: Bool) async {
         isLoadingPhrases = true
         defer { isLoadingPhrases = false }
+
+        // Primary: NVIDIA Nemotron via backend when online; on-device LFM2.5 stays as the offline fallback.
+        if isOnlineMode {
+            if let res = try? await api.fetchPhrases(
+                baseURL: backendURL,
+                mode: "initiate",
+                topic: topic.id,
+                regenerated: regenerated
+            ), res.engine.hasPrefix("nemotron") {
+                phrases = res.phrases
+                lastEngine = res.engine
+                lastLatencyMs = res.latency_ms
+                return
+            }
+        }
 
         if useOnDeviceLLM || !isOnlineMode {
             do {
@@ -542,6 +624,11 @@ final class AppViewModel: ObservableObject {
                 )
             }
 
+            if !useCloudVoice {
+                // Apple on-device voice (Personal Voice when set up)
+                audio.speakOfflineFallback(text)
+            } else
+            {
             Task {
                 do {
                     let wav = try await api.synthesizeTTS(baseURL: backendURL, text: text)
@@ -552,6 +639,7 @@ final class AppViewModel: ObservableObject {
                     // Seamless offline Apple voice fallback if Gradium or Wi-Fi is unreachable
                     audio.speakOfflineFallback(text)
                 }
+            }
             }
         } else {
             // 100% offline mode: zero network calls, instant on-device Apple speech
@@ -584,8 +672,13 @@ final class AppViewModel: ObservableObject {
             return
         }
 
+        if !useCloudVoice {
+            // Apple on-device voice (Personal Voice when set up)
+            audio.speakOfflineFallback(cleaned)
+        } else
         // Play audio immediately via Gradium Garrett (with offline fallback)
-        Task {
+        {
+            Task {
             do {
                 let wav = try await api.synthesizeTTS(baseURL: backendURL, text: cleaned)
                 if !audio.playWAV(wav) {
@@ -594,6 +687,7 @@ final class AppViewModel: ObservableObject {
             } catch {
                 audio.speakOfflineFallback(cleaned)
             }
+        }
         }
 
         Task {

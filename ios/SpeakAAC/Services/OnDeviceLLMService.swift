@@ -1,5 +1,5 @@
 import Foundation
-#if canImport(llama)
+#if canImport(llama) && SPEAK_ON_DEVICE_LLM
 import llama
 #endif
 
@@ -30,6 +30,8 @@ enum OnDeviceLLMError: LocalizedError {
 }
 
 /// Runs the fine-tuned distil labs LFM2.5 GGUF model 100% locally on-device using llama.cpp + Metal.
+/// DISABLED for the Nemotron/Nebius build: compiled only when the SPEAK_ON_DEVICE_LLM flag is set
+/// (and llama.xcframework + the GGUF are re-added to the target). Archived in backup/.
 actor OnDeviceLLMService {
     /// Verbatim system prompt the LFM2.5 model was trained and evaluated with.
     static let systemPrompt: String = """
@@ -58,7 +60,7 @@ actor OnDeviceLLMService {
     private var activeModelName: String = "none"
     private var isLoaded: Bool = false
 
-#if canImport(llama)
+#if canImport(llama) && SPEAK_ON_DEVICE_LLM
     private var model: OpaquePointer?
     private var context: OpaquePointer?
     private var vocab: OpaquePointer?
@@ -66,7 +68,7 @@ actor OnDeviceLLMService {
 #endif
 
     deinit {
-#if canImport(llama)
+#if canImport(llama) && SPEAK_ON_DEVICE_LLM
         if let batch { llama_batch_free(batch) }
         if let context { llama_free(context) }
         if let model { llama_model_free(model) }
@@ -93,7 +95,7 @@ actor OnDeviceLLMService {
     }
 
     func preload() throws -> String {
-#if canImport(llama)
+#if canImport(llama) && SPEAK_ON_DEVICE_LLM
         if isLoaded { return activeModelName }
         guard let found = Self.locateBundledModelURL() else {
             throw OnDeviceLLMError.modelFileMissing
@@ -143,7 +145,7 @@ actor OnDeviceLLMService {
         contextLine: String? = nil,
         regenerated: Bool = false
     ) throws -> OnDevicePhraseResult {
-#if canImport(llama)
+#if canImport(llama) && SPEAK_ON_DEVICE_LLM
         if !isLoaded {
             _ = try preload()
         }
@@ -295,7 +297,7 @@ actor OnDeviceLLMService {
         return unique
     }
 
-#if canImport(llama)
+#if canImport(llama) && SPEAK_ON_DEVICE_LLM
     private static func batchAdd(_ batch: inout llama_batch, token: llama_token, pos: llama_pos, logits: Bool) {
         let idx = Int(batch.n_tokens)
         batch.token[idx] = token

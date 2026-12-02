@@ -120,6 +120,8 @@ struct RootView: View {
                         case .exploreGemini, .exploreYouTube:
                             return "Explore"
                         }
+                    case .explore:
+                        return vm.exploreTab == .gemini ? "Home" : "Explore"
                     default:
                         return "Home"
                     }
@@ -143,7 +145,11 @@ struct RootView: View {
                             }
                         case .explore:
                             vm.activeYouTubeVideo = nil
-                            vm.navigateHome()
+                            if vm.exploreTab != .gemini {
+                                vm.exploreTab = .gemini   // Watch / Socials -> back to Ask
+                            } else {
+                                vm.navigateHome()
+                            }
                         default:
                             vm.navigateHome()
                         }

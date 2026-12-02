@@ -144,6 +144,7 @@ class GeminiService:
         *,
         query: str,
         prior_context: str | None = None,
+        grounded: bool = False,
     ) -> dict[str, Any]:
         """Answer an open-ended curiosity/knowledge query cleanly for reading & eye-gaze follow-ups."""
         client = self._get_client()
@@ -163,21 +164,35 @@ class GeminiService:
 
         t0 = time.perf_counter()
 
-        def _call() -> str:
+        def _call(use_search: bool) -> str:
+            if use_search:
+                # Live Google Search grounding so topic digests are current (JSON parsed from text).
+                config = types.GenerateContentConfig(
+                    temperature=0.4,
+                    tools=[types.Tool(google_search=types.GoogleSearch())],
+                )
+            else:
+                config = types.GenerateContentConfig(
+                    temperature=0.4,
+                    response_mime_type="application/json",
+                )
             response = client.models.generate_content(
                 model=self.settings.gemini_model,
                 contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.4,
-                    response_mime_type="application/json",
-                ),
+                config=config,
             )
             return response.text or ""
 
-        raw_text = await asyncio.to_thread(_call)
+        parsed: dict[str, Any] | None = None
+        if grounded:
+            try:
+                parsed = parse_json_payload(await asyncio.to_thread(_call, True))
+            except Exception:
+                parsed = None
+        if parsed is None:
+            parsed = parse_json_payload(await asyncio.to_thread(_call, False))
         latency_ms = int((time.perf_counter() - t0) * 1000)
 
-        parsed = parse_json_payload(raw_text)
         title = str(parsed.get("title") or query.strip()).strip()[:90]
         summary = str(parsed.get("summary") or "Here is what I found.").strip()[:900]
         raw_points = parsed.get("key_points", [])
@@ -204,3 +219,19 @@ class GeminiService:
             "model": self.settings.gemini_model,
             "latency_ms": latency_ms,
         }
+
+    async def generate_json(self, prompt: str, temperature: float = 0.7) -> dict[str, Any]:
+        client = self._get_client()
+
+        def _call() -> str:
+            response = client.models.generate_content(
+                model=self.settings.gemini_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=temperature,
+                    response_mime_type="application/json",
+                ),
+            )
+            return response.text or ""
+
+        return parse_json_payload(await asyncio.to_thread(_call))

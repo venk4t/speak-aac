@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -20,6 +21,9 @@ from app.schemas import (
     CaregiverAuthVerifyResponse,
     CaregiverProfile,
     ExploreGeminiRequest,
+    ExploreReadRequest,
+    SocialDraftRequest,
+    SocialDraftResponse,
     ExploreGeminiResponse,
     PhraseRequest,
     PhraseResponse,
@@ -46,6 +50,8 @@ from app.services.gradium_voice import (
     GradiumVoiceService,
 )
 from app.services.local_slm import LocalSLMService
+from app.services.nemotron import NemotronService
+from app.services.news import fetch_headlines
 from app.services.phrase_learner import PhraseLearnerService
 from app.services.vonage_auth import (
     VonageAuthError,
@@ -72,6 +78,7 @@ class AppState:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.local_slm = LocalSLMService(settings)
+        self.nemotron = NemotronService(settings)
         self.gemini = GeminiService(settings)
         self.gradium = GradiumVoiceService(settings)
         self.vonage = VonageAuthService(settings)
@@ -140,6 +147,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "healthy": local_ok,
                 "model": services.settings.local_slm_model_name,
             },
+            "nemotron": {
+                "configured": services.nemotron.is_configured,
+                "model": services.nemotron.model,
+                "fine_tuned": services.nemotron.is_fine_tuned,
+            },
             "partners": services.settings.partner_status(),
             "topics": list(CORE_TOPICS),
         }
@@ -153,7 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         is_emergency = topic_label.strip().lower() == "emergency"
 
         # Route 1: Explicit Gemini text request
-        if req.prefer_engine == "gemini" and services.gemini.is_configured:
+        if services.settings.enable_legacy_partners and req.prefer_engine == "gemini" and services.gemini.is_configured:
             phrases, latency_ms = await services.gemini.generate_text_phrases(
                 mode=req.mode,
                 partner=req.partner,
@@ -176,8 +188,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 latency_ms=latency_ms,
             )
 
-        # Route 2: Primary private low-latency local fine-tuned LFM2.5 GGUF
+        # Route 2: Primary engine - NVIDIA Nemotron (stock or fine-tuned on our AAC dataset)
+        nemotron_engine = "nemotron-finetuned" if services.nemotron.is_fine_tuned else "nemotron"
+        if req.prefer_engine in ("auto", "nemotron") and services.nemotron.is_configured:
+            try:
+                phrases, latency_ms = await services.nemotron.generate_phrases(
+                    mode=req.mode,
+                    partner=req.partner,
+                    prior=req.prior,
+                    topic=req.topic,
+                    context=req.context,
+                    temperature=0.6 if req.regenerated else 0.2,
+                )
+                await services.analytics.record_event(
+                    mode=req.mode,
+                    topic=topic_label,
+                    engine=nemotron_engine,
+                    latency_ms=latency_ms,
+                    regenerated=req.regenerated,
+                    is_emergency=is_emergency,
+                )
+                return PhraseResponse(
+                    phrases=phrases,
+                    engine=nemotron_engine,
+                    model=services.nemotron.model,
+                    latency_ms=latency_ms,
+                )
+            except Exception:
+                pass  # fall through to the offline-capable local model
+
+        # Route 3: Local fine-tuned model (Nemotron Bolt via MLX, or LFM2.5 GGUF via llama.cpp)
+        local_engine = (
+            "local-nemotron"
+            if "nemotron" in services.settings.local_slm_model_name.lower()
+            else "local-lfm2.5"
+        )
         try:
+            if not services.settings.enable_legacy_partners:
+                raise RuntimeError("local SLM archived (legacy partners disabled)")
             phrases, latency_ms = await services.local_slm.generate_phrases(
                 mode=req.mode,
                 partner=req.partner,
@@ -189,20 +237,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await services.analytics.record_event(
                 mode=req.mode,
                 topic=topic_label,
-                engine="local-lfm2.5",
+                engine=local_engine,
                 latency_ms=latency_ms,
                 regenerated=req.regenerated,
                 is_emergency=is_emergency,
             )
             return PhraseResponse(
                 phrases=phrases,
-                engine="local-lfm2.5",
+                engine=local_engine,
                 model=services.settings.local_slm_model_name,
                 latency_ms=latency_ms,
             )
         except Exception:
             # Route 3: Graceful cloud fallback to Gemini if local SLM server isn't running
-            if req.prefer_engine != "local" and services.gemini.is_configured:
+            if services.settings.enable_legacy_partners and req.prefer_engine != "local" and services.gemini.is_configured:
                 try:
                     phrases, latency_ms = await services.gemini.generate_text_phrases(
                         mode=req.mode,
@@ -462,14 +510,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         services: AppState = Depends(get_services),
     ) -> ExploreGeminiResponse:
         try:
-            res = await services.gemini.ask_explore(
-                query=req.query,
-                prior_context=req.prior_context,
-            )
+            res = None
+            if services.nemotron.is_configured:
+                try:
+                    res = await services.nemotron.explore_answer(
+                        query=req.query, prior_context=req.prior_context
+                    )
+                except Exception:
+                    res = None
+            if res is None:
+                if not services.settings.enable_legacy_partners:
+                    raise HTTPException(status_code=502, detail="Nemotron (Nebius) request failed.")
+                res = await services.gemini.ask_explore(
+                    query=req.query,
+                    prior_context=req.prior_context,
+                )
+        except HTTPException:
+            raise
         except GeminiNotConfiguredError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail="Gemini query failed.") from exc
+            raise HTTPException(status_code=502, detail="Explore query failed.") from exc
 
         await services.analytics.record_event(
             mode="explore",
@@ -480,6 +541,103 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             is_emergency=False,
         )
         return ExploreGeminiResponse(**res)
+
+    @app.post("/api/explore/read", response_model=ExploreGeminiResponse)
+    async def explore_read(
+        req: ExploreReadRequest,
+        services: AppState = Depends(get_services),
+    ) -> ExploreGeminiResponse:
+        """Explore -> Read: a short, current digest about one of the patient's interest topics."""
+        topic = req.topic.strip()
+        query = (
+            f"What is new and interesting right now about {topic}? Give me a short, upbeat digest of the "
+            f"latest news or developments about {topic} that I could chat about with friends today."
+        )
+        try:
+            res = None
+            if services.nemotron.is_configured:
+                try:
+                    headlines = await fetch_headlines(topic)
+                    res = await services.nemotron.explore_answer(query=query, headlines=headlines)
+                except Exception:
+                    res = None
+            if res is None:
+                if not services.settings.enable_legacy_partners:
+                    raise HTTPException(status_code=502, detail="Nemotron (Nebius) request failed.")
+                res = await services.gemini.ask_explore(query=query, grounded=True)
+        except HTTPException:
+            raise
+        except GeminiNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Read digest failed.") from exc
+        await services.analytics.record_event(
+            mode="explore", topic=f"Read: {topic}"[:120], engine="gemini-multimodal",
+            latency_ms=res["latency_ms"], selected_rank=1, is_emergency=False,
+        )
+        return ExploreGeminiResponse(**res)
+
+    @app.post("/api/social/drafts", response_model=SocialDraftResponse)
+    async def social_drafts(
+        req: SocialDraftRequest,
+        services: AppState = Depends(get_services),
+    ) -> SocialDraftResponse:
+        """Explore -> Social: 3 ready-to-send posts/messages in the patient's own voice."""
+        style = {
+            "whatsapp": "a casual WhatsApp message to friends or family (1-2 sentences, may use one emoji)",
+            "instagram": "an Instagram caption (1-2 sentences, warm, up to 2 emojis, up to 2 hashtags)",
+            "facebook": "a friendly Facebook post for friends and family (1-3 sentences)",
+            "x": "a post for X/Twitter (under 200 characters, punchy, at most 1 hashtag)",
+        }[req.platform]
+        ctx = (req.context or "").strip()
+        about = (
+            f"It shares or reacts to this thing they just read or watched: {ctx}"
+            if ctx
+            else "It is a general life update or friendly hello - about their interests, their day, or reconnecting."
+        )
+        prompt = (
+            "You write social media posts for an adult who lives with ALS and uses an eye-tracking app. "
+            "They are fully themselves: curious, funny, social - not defined by illness. "
+            f"Write 3 different options for {style}. {about} "
+            "Write in first person, natural and human, never like an AI or a press release. "
+            "Do not mention ALS or illness unless the context does. Vary the tone: one enthusiastic, one witty, one warm. "
+            'Return ONLY raw JSON: {"drafts": ["...", "...", "..."]}'
+        )
+        t0 = time.perf_counter()
+        parsed: dict | None = None
+        engine = "template"
+        engines = []
+        if services.nemotron.is_configured:
+            engines.append(("nemotron", services.nemotron))
+        if services.settings.enable_legacy_partners and services.gemini.is_configured:
+            engines.append(("gemini", services.gemini))
+        for name, svc in engines:
+            try:
+                parsed = await svc.generate_json(prompt)
+                engine = name
+                break
+            except Exception:
+                continue
+        drafts = [
+            " ".join(str(d).split())[:280]
+            for d in ((parsed or {}).get("drafts") or [])
+            if isinstance(d, str) and d.strip()
+        ][:3]
+        fallbacks = (
+            [f"Just came across this and had to share: {ctx[:150]}", "This made my day - what do you think?", "Thinking of you all today!"]
+            if ctx
+            else ["Hi everyone! Thinking of you today.", "Good day here - what are you all up to?", "Miss you - let's catch up soon!"]
+        )
+        for fb in fallbacks:
+            if len(drafts) >= 3:
+                break
+            drafts.append(fb)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        await services.analytics.record_event(
+            mode="explore", topic=f"Social: {req.platform}", engine=engine,
+            latency_ms=latency_ms, selected_rank=1, is_emergency=False,
+        )
+        return SocialDraftResponse(drafts=drafts, engine=engine, latency_ms=latency_ms)
 
     @app.post("/api/explore/youtube", response_model=YouTubeSearchResponse)
     async def explore_youtube(

@@ -418,11 +418,65 @@ final class AudioManager: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - Apple Personal Voice (the patient's own banked voice, 100% on-device)
+
+    @Published var personalVoiceStatus: String = "Not set up"
+    @Published var isPersonalVoiceReady: Bool = false
+    private var personalVoice: AVSpeechSynthesisVoice?
+
+    /// Checks Personal Voice without prompting (safe to call at launch).
+    func refreshPersonalVoice() {
+        if AVSpeechSynthesizer.personalVoiceAuthorizationStatus == .authorized {
+            loadPersonalVoice()
+        } else {
+            updatePersonalVoiceStatus(AVSpeechSynthesizer.personalVoiceAuthorizationStatus)
+        }
+    }
+
+    /// Asks the user to let Speak use their Personal Voice (iOS shows the system prompt).
+    func requestPersonalVoice() async {
+        let status = await withCheckedContinuation { (cont: CheckedContinuation<AVSpeechSynthesizer.PersonalVoiceAuthorizationStatus, Never>) in
+            AVSpeechSynthesizer.requestPersonalVoiceAuthorization { cont.resume(returning: $0) }
+        }
+        if status == .authorized {
+            loadPersonalVoice()
+        } else {
+            updatePersonalVoiceStatus(status)
+        }
+    }
+
+    private func loadPersonalVoice() {
+        personalVoice = AVSpeechSynthesisVoice.speechVoices().first { $0.voiceTraits.contains(.isPersonalVoice) }
+        isPersonalVoiceReady = personalVoice != nil
+        personalVoiceStatus = personalVoice.map { "Speaking in your voice (\($0.name))" }
+            ?? "Allowed, but no Personal Voice yet. Create one in Settings → Accessibility → Personal Voice."
+    }
+
+    private func updatePersonalVoiceStatus(_ status: AVSpeechSynthesizer.PersonalVoiceAuthorizationStatus) {
+        isPersonalVoiceReady = false
+        personalVoice = nil
+        switch status {
+        case .denied: personalVoiceStatus = "Access denied. Allow it in iPhone Settings → Speak."
+        case .unsupported: personalVoiceStatus = "Personal Voice isn't supported on this device."
+        case .notDetermined: personalVoiceStatus = "Not set up"
+        default: personalVoiceStatus = "Not available"
+        }
+    }
+
+    /// Personal Voice if available, otherwise the best-quality installed English voice.
+    private func preferredVoice() -> AVSpeechSynthesisVoice? {
+        if let personalVoice { return personalVoice }
+        let english = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" }
+        return english.first { $0.quality == .premium }
+            ?? english.first { $0.quality == .enhanced }
+            ?? AVSpeechSynthesisVoice(language: "en-US")
+    }
+
     func speakOfflineFallback(_ text: String) {
         configureAudioSession()
         stopSpeaking()
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+        utterance.voice = preferredVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.96
         isSpeaking = true
         synthesizer.speak(utterance)

@@ -24,7 +24,7 @@ class PhraseRequest(BaseModel):
     prior: str | None = Field(default=None, max_length=600)
     topic: str | None = Field(default=None, max_length=120)
     context: str | None = Field(default=None, max_length=400)
-    prefer_engine: Literal["auto", "local", "gemini"] = Field(default="auto")
+    prefer_engine: Literal["auto", "nemotron", "local", "gemini"] = Field(default="auto")
     regenerated: bool = Field(default=False)
 
 
@@ -144,4 +144,22 @@ class YouTubeVideoItem(BaseModel):
 class YouTubeSearchResponse(BaseModel):
     query: str
     videos: list[YouTubeVideoItem]
+    latency_ms: int
+
+
+class ExploreReadRequest(BaseModel):
+    topic: str = Field(min_length=1, max_length=80)
+
+
+SOCIAL_PLATFORMS = ("whatsapp", "instagram", "facebook", "x")
+
+
+class SocialDraftRequest(BaseModel):
+    platform: Literal["whatsapp", "instagram", "facebook", "x"]
+    context: str | None = Field(default=None, max_length=500)
+
+
+class SocialDraftResponse(BaseModel):
+    drafts: list[str] = Field(min_length=3, max_length=3)
+    engine: str
     latency_ms: int

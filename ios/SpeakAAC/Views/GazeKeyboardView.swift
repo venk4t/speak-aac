@@ -51,7 +51,7 @@ struct GazeKeyboardView: View {
         case .speak:
             return fullDisplayText.trimmingCharacters(in: .whitespaces).isEmpty ? "Type a message" : "Ready to speak"
         case .exploreGemini:
-            return "Ask Gemini"
+            return "Ask"
         case .exploreYouTube:
             return "Search YouTube"
         }

@@ -1,0 +1,5 @@
+
+== results/cloud-lightning.jsonl
+valid 8-phrase JSON: strict 113/118 (95.8%) | lenient 113/118
+judge score (nvidia/Nemotron-3-Ultra-550b-a55b): 0.6153 over 118 rows
+latency: avg 636 ms | p50 611 | p95 906
